@@ -3,40 +3,299 @@ package com.jarvisgpt.android.voice
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import com.jarvisgpt.android.DeviceCommandRouter
 import com.jarvisgpt.android.MainActivity
 import com.jarvisgpt.android.R
+import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
+import kotlin.math.sqrt
 
 /**
- * Visible microphone foreground service. Audio capture and Sherpa-ONNX wake-word
- * detection are intentionally not started until the validated model/runtime is integrated.
+ * Offline Vosk wake-word + command recognition. The Portuguese acoustic model
+ * is downloaded once into this app's private storage, then all recognition is local.
+ * Microphone use is visible through this foreground service notification.
  */
-class JarvisVoiceService : Service() {
+class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var running = false
+    @Volatile private var ttsReady = false
+    private var tts: TextToSpeech? = null
+    private var model: Model? = null
+    private var recorder: AudioRecord? = null
+    private var nextMode = MODE_WAKE
+    private val sampleRate = 16000
+    private val bufferSize by lazy { maxOf(AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), 4096) }
+    private val router by lazy { DeviceCommandRouter(applicationContext) }
+
     override fun onCreate() {
         super.onCreate()
+        createNotification()
+        tts = TextToSpeech(this, this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!running) {
+            running = true
+            updateNotification("A preparar reconhecimento offline…")
+            worker.execute {
+                try {
+                    val directory = ensurePortugueseModel()
+                    if (!running) return@execute
+                    model = Model(directory.absolutePath)
+                    updateNotification("Ativo — diz «Jarvis»")
+                    beginWakeListening()
+                } catch (error: Exception) {
+                    updateNotification("Não foi possível preparar a voz offline")
+                    speak("Não consegui preparar o reconhecimento offline. Verifica a internet e tenta novamente.")
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true
+            tts?.language = Locale.forLanguageTag("pt-PT")
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    main.post {
+                        if (running) {
+                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                        }
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    main.post { if (running) beginWakeListening() }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    main.post { if (running) beginWakeListening() }
+                }
+            })
+        }
+    }
+
+    private fun ensurePortugueseModel(): File {
+        val target = File(filesDir, MODEL_DIR)
+        if (File(target, "am/final.mdl").exists()) return target
+        val archive = File(cacheDir, "vosk-pt.zip")
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 60000
+            requestMethod = "GET"
+        }
+        try {
+            connection.connect()
+            if (connection.responseCode !in 200..299) error("Download HTTP ${connection.responseCode}")
+            BufferedInputStream(connection.inputStream).use { input ->
+                FileOutputStream(archive).use { output -> input.copyTo(output) }
+            }
+        } finally { connection.disconnect() }
+        val root = filesDir.canonicalFile
+        ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val out = File(filesDir, entry.name).canonicalFile
+                require(out.path.startsWith(root.path + File.separator)) { "Entrada ZIP inválida" }
+                if (entry.isDirectory) out.mkdirs()
+                else {
+                    out.parentFile?.mkdirs()
+                    FileOutputStream(out).use { zip.copyTo(it) }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        archive.delete()
+        if (!File(target, "am/final.mdl").exists()) error("Modelo de voz incompleto")
+        return target
+    }
+
+    private fun beginWakeListening() {
+        if (!running || model == null) return
+        worker.execute {
+            var wakeRecognizer: Recognizer? = null
+            try {
+                wakeRecognizer = Recognizer(model, sampleRate.toFloat(), "[\"jarvis\", \"ola jarvis\", \"olá jarvis\"]")
+                val audio = createRecorder()
+                recorder = audio
+                audio.startRecording()
+                val buffer = ByteArray(bufferSize)
+                while (running) {
+                    val count = audio.read(buffer, 0, buffer.size)
+                    if (count <= 0) continue
+                    val accepted = wakeRecognizer.acceptWaveForm(buffer, count)
+                    val json = if (accepted) wakeRecognizer.result else wakeRecognizer.partialResult
+                    val heard = JSONObject(json).optString(if (accepted) "text" else "partial")
+                    if (heard.contains("jarvis", ignoreCase = true)) {
+                        nextMode = MODE_COMMAND
+                        updateNotification("Jarvis ativado — prepara o comando")
+                        releaseRecorder()
+                        wakeRecognizer.close()
+                        wakeRecognizer = null
+                        speak("Estou a ouvir.")
+                        return@execute
+                    }
+                }
+            } catch (_: Exception) {
+                if (running) updateNotification("Erro na escuta offline")
+            } finally {
+                try { wakeRecognizer?.close() } catch (_: Exception) {}
+                releaseRecorder()
+            }
+        }
+    }
+
+    private fun beginCommandCapture() {
+        if (!running || model == null) return
+        updateNotification("A ouvir o teu comando…")
+        worker.execute {
+            var recognizer: Recognizer? = null
+            var command = ""
+            try {
+                recognizer = Recognizer(model, sampleRate.toFloat())
+                val audio = createRecorder()
+                recorder = audio
+                audio.startRecording()
+                val buffer = ByteArray(bufferSize)
+                var voiceStarted = false
+                var silenceMs = 0L
+                var elapsedMs = 0L
+                while (running && elapsedMs < 18000L) {
+                    val count = audio.read(buffer, 0, buffer.size)
+                    if (count <= 0) continue
+                    val duration = count * 1000L / (sampleRate * 2L)
+                    elapsedMs += duration
+                    val level = rms(buffer, count)
+                    if (level > 550.0) { voiceStarted = true; silenceMs = 0L }
+                    else if (voiceStarted) silenceMs += duration
+                    recognizer.acceptWaveForm(buffer, count)
+                    if (voiceStarted && silenceMs >= 1200L) break
+                }
+                val finalJson = recognizer.finalResult
+                command = JSONObject(finalJson).optString("text").trim()
+            } catch (_: Exception) {
+                command = ""
+            } finally {
+                try { recognizer?.close() } catch (_: Exception) {}
+                releaseRecorder()
+            }
+            if (!running) return@execute
+            if (command.isBlank()) {
+                nextMode = MODE_WAKE
+                speak("Não percebi. Diz Jarvis novamente.")
+            } else {
+                val response = router.executeVoiceCommand(command)
+                nextMode = MODE_WAKE
+                speak(response)
+            }
+        }
+    }
+
+    private fun createRecorder(): AudioRecord {
+        val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
+        check(audio.state == AudioRecord.STATE_INITIALIZED) { "Microfone não inicializado" }
+        return audio
+    }
+
+    private fun rms(data: ByteArray, length: Int): Double {
+        var sum = 0.0
+        var samples = 0
+        var i = 0
+        while (i + 1 < length) {
+            val value = ((data[i + 1].toInt() shl 8) or (data[i].toInt() and 0xff)).toShort().toInt()
+            sum += value.toDouble() * value
+            samples++
+            i += 2
+        }
+        return if (samples == 0) 0.0 else sqrt(sum / samples)
+    }
+
+    private fun releaseRecorder() {
+        try { recorder?.stop() } catch (_: Exception) {}
+        try { recorder?.release() } catch (_: Exception) {}
+        recorder = null
+    }
+
+    private fun speak(text: String) {
+        main.post {
+            updateNotification(text)
+            if (ttsReady) {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-${System.nanoTime()}")
+            } else if (running) {
+                main.postDelayed({ if (running) speak(text) }, 500)
+            }
+        }
+    }
+
+    private fun createNotification() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.voice_channel_name), NotificationManager.IMPORTANCE_LOW))
-        val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val openApp = android.app.PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("JARVIS GPT")
-            .setContentText(getString(R.string.voice_notification))
+            .setContentText("Serviço de voz preparado")
             .setContentIntent(openApp)
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    private fun updateNotification(text: String) {
+        val notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("JARVIS GPT")
+            .setContentText(text.take(90))
+            .setOngoing(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    override fun onDestroy() {
+        running = false
+        releaseRecorder()
+        worker.shutdownNow()
+        try { model?.close() } catch (_: Exception) {}
+        model = null
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         private const val CHANNEL = "jarvis_voice"
         private const val NOTIFICATION_ID = 701
+        private const val MODE_WAKE = 0
+        private const val MODE_COMMAND = 1
+        private const val MODEL_DIR = "vosk-model-small-pt-0.3"
+        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip"
     }
 }
