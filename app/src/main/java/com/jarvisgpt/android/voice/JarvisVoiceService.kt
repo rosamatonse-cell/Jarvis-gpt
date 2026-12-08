@@ -209,10 +209,49 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 nextMode = MODE_WAKE
                 speak("Não percebi. Diz Jarvis novamente.")
             } else {
-                val response = router.executeVoiceCommand(command)
+                val localResponse = router.executeVoiceCommand(command)
+                val response = if (localResponse.startsWith("Ainda não reconheço")) {
+                    askOnlineBrain(command)
+                } else localResponse
                 nextMode = MODE_WAKE
                 speak(response)
             }
+        }
+    }
+
+
+    /** Sends only recognized text to the existing Render API; microphone audio stays on-device. */
+    private fun askOnlineBrain(message: String): String {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(BRAIN_CHAT_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 30000
+                readTimeout = 60000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+            }
+            val payload = JSONObject()
+                .put("message", message)
+                .put("history", org.json.JSONArray())
+                .toString()
+            connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val data = JSONObject(responseText.ifBlank { "{}" })
+            if (status in 200..299) {
+                data.optString("reply").takeIf { it.isNotBlank() }
+                    ?: "O cérebro online não devolveu uma resposta."
+            } else {
+                data.optString("error").takeIf { it.isNotBlank() }
+                    ?: "O servidor JARVIS respondeu com erro $status."
+            }
+        } catch (_: Exception) {
+            "Não consegui ligar ao cérebro online. Verifica a Internet e tenta novamente."
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -297,5 +336,6 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         private const val MODE_COMMAND = 1
         private const val MODEL_DIR = "vosk-model-small-pt-0.3"
         private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip"
+        private const val BRAIN_CHAT_URL = "https://jarvis-ai-lfc.onrender.com/api/chat"
     }
 }
