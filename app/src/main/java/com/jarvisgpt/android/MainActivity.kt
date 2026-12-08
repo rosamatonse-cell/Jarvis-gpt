@@ -18,6 +18,13 @@ class MainActivity : AppCompatActivity() {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoiceService() else show("A permissão do microfone é obrigatória para mãos-livres.")
     }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceServiceWithNotifications()
+        else {
+            show("Sem permissão da câmara, a lanterna não poderá ser controlada. A voz continuará disponível.")
+            startVoiceServiceWithNotifications()
+        }
+    }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startAfterNotificationPermission() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +61,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVoiceService() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
+        startVoiceServiceWithNotifications()
+    }
+
+    private fun startVoiceServiceWithNotifications() {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
@@ -63,7 +78,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAfterNotificationPermission() {
         ContextCompat.startForegroundService(this, Intent(this, JarvisVoiceService::class.java))
-        show("A preparar a voz offline. Na primeira utilização será descarregado o modelo português.")
+        show("JARVIS ativo. Diz «Jarvis, ligar lanterna» ou «Jarvis, desligar lanterna».")
     }
 
     private fun show(message: String) { status.text = "JARVIS GPT\n$message" }
