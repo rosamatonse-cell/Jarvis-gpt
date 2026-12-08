@@ -177,7 +177,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             var recognizer: Recognizer? = null
             var command = ""
             try {
-                recognizer = Recognizer(model, sampleRate.toFloat())
+                val commandRecognizer = Recognizer(model, sampleRate.toFloat())
+                recognizer = commandRecognizer
                 val audio = createRecorder()
                 recorder = audio
                 audio.startRecording()
@@ -193,10 +194,10 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                     val level = rms(buffer, count)
                     if (level > 550.0) { voiceStarted = true; silenceMs = 0L }
                     else if (voiceStarted) silenceMs += duration
-                    recognizer.acceptWaveForm(buffer, count)
+                    commandRecognizer.acceptWaveForm(buffer, count)
                     if (voiceStarted && silenceMs >= 1200L) break
                 }
-                val finalJson = recognizer.finalResult
+                val finalJson = commandRecognizer.finalResult
                 command = JSONObject(finalJson).optString("text").trim()
             } catch (_: Exception) {
                 command = ""
