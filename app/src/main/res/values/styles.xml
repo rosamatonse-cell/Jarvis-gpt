@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.JarvisGPT" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#087F83</item>
+        <item name="colorPrimaryVariant">#075E61</item>
+        <item name="colorSecondary">#22C7C9</item>
+    </style>
+</resources>
