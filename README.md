@@ -6,20 +6,22 @@ Native Android assistant designed for hands-free voice interaction, offline spee
 - One native Android APK; no companion apps.
 - Wake phrase: **Jarvis**.
 - No ElevenLabs dependency.
-- Offline speech target: Sherpa-ONNX; Portuguese model and Android ABI compatibility must be verified before packaging.
+- Offline speech engine: Vosk Android with the official small Portuguese model, downloaded once and stored inside the app's private storage.
 - Online intelligence connects to the owner's Render backend. Never put API secrets in the APK.
 - Optimize for Android 11 and low-memory devices (Tecno Spark 8C, 3 GB RAM).
 - Simple reversible tasks may execute after permission is granted.
 - Sending messages, deleting content, placing calls, and modifying personal data require explicit confirmation.
 - Hands-free listening uses a visible foreground microphone service and persistent notification. No covert recording.
 
-## Implemented in the current branch (not yet device-validated)
-- Portuguese wake phrase flow: say "Jarvis", then give a command; also accepts "Jarvis, [command]".
-- Spoken responses use Android's installed TextToSpeech engine.
-- The speech recognizer currently comes from Android's speech service. Its offline behavior depends on the phone's installed speech provider and language pack; **Sherpa-ONNX is not integrated yet**.
-- Initial voice commands: open WhatsApp/YouTube/Chrome, open Wi-Fi/Bluetooth/system/location settings, open camera, switch flashlight (after camera permission), raise/lower media volume, open the dialer for a number, and open the SMS composer. Calls and SMS are not sent automatically.
-- This listening loop has not been verified on the Tecno Spark 8C and is not a guaranteed always-on wake-word engine when the app is backgrounded, force-stopped, or restricted by battery management.
-- The 100-item catalogue below remains a roadmap. Contacts, full SMS/call management, screenshots, files, notification reading, full accessibility automation, Render brain connection, and the complete offline Sherpa-ONNX ASR/TTS/KWS pipeline are not complete.
+## Hands-free voice implementation in this branch
+- Native Android foreground service with a persistent notification while the microphone is active.
+- Offline wake-word detection for **"Jarvis"** using Vosk; after activation, it captures a spoken command and stops after approximately 1.2 seconds of detected silence.
+- Native Android Text-to-Speech speaks the response. Microphone capture is restarted only after speech playback completes, to reduce self-echo.
+- The first activation downloads the official Portuguese small Vosk model (about 31 MB) into the app's private storage. After that download, wake-word detection and speech recognition run locally without sending microphone audio to a cloud service.
+- Starter spoken commands: open WhatsApp/YouTube/Chrome, open Wi-Fi/Bluetooth/system/location settings, open camera, toggle flashlight where Android permissions allow, adjust media volume, open the dialer, and open an SMS draft. Calls and SMS are not sent automatically.
+- The Vosk Portuguese small model is a compact mobile model, but its published benchmark indicates recognition limitations; real-world accuracy for Mozambican Portuguese must be tested on the target phone.
+- This implementation has not yet been built successfully or tested on a physical Tecno Spark 8C. Background microphone operation is subject to Android foreground-service and battery-management rules.
+- The Render AI endpoint is not configured in this repository yet. At present, voice commands use the local command router; online AI conversation, the full 100-function catalogue, contacts, full SMS/call management, screenshots, file management, and full accessibility automation remain incomplete.
 
 ## Android limitations
 The app will use native Android APIs, runtime permissions, and an AccessibilityService only after the user enables it. Android does not allow an ordinary app to silently grant permissions, bypass the lock screen, freely toggle every protected setting, or control all other apps without restrictions. Wi-Fi and Bluetooth changes may require Android system panels; SMS and call capabilities may require special default-app roles or distribution-policy review.
