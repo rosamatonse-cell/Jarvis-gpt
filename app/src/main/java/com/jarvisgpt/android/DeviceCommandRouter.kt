@@ -1,6 +1,6 @@
 package com.jarvisgpt.android
 
-import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -10,7 +10,7 @@ import android.provider.Settings
 import java.text.Normalizer
 import java.util.Locale
 
-class DeviceCommandRouter(private val activity: Activity) {
+class DeviceCommandRouter(private val context: Context) {\n    private val appContext = context.applicationContext\n\n    fun executeVoiceCommand(command: String): String {\n        var response = "Ainda não reconheço esse comando."\n        val handled = execute(command) { response = it }\n        return if (handled) response else response\n    }
     fun execute(raw: String, report: (String) -> Unit): Boolean {
         val c = normalize(raw)
         return when {
@@ -21,7 +21,7 @@ class DeviceCommandRouter(private val activity: Activity) {
             c.contains("abrir bluetooth") -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "A abrir as definições de Bluetooth.", report)
             c.contains("abrir configuracoes") || c.contains("abrir definicoes") -> openSettings(Settings.ACTION_SETTINGS, "A abrir as definições.", report)
             c.contains("abrir camera") || c.contains("abrir camara") -> {
-                activity.startActivity(Intent("android.media.action.IMAGE_CAPTURE")); report("A abrir a câmara."); true
+                appContext.startActivity(Intent("android.media.action.IMAGE_CAPTURE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); report("A abrir a câmara."); true
             }
             c.contains("ligar lanterna") || c.contains("acender lanterna") -> torch(true, report)
             c.contains("desligar lanterna") || c.contains("apagar lanterna") -> torch(false, report)
@@ -49,7 +49,7 @@ class DeviceCommandRouter(private val activity: Activity) {
     }
 
     private fun launch(pkg: String, message: String, report: (String) -> Unit): Boolean {
-        val intent = activity.packageManager.getLaunchIntentForPackage(pkg)
+        val intent = appContext.packageManager.getLaunchIntentForPackage(pkg)
         if (intent == null) report("Essa aplicação não está instalada.")
         else { activity.startActivity(intent); report(message) }
         return true
@@ -57,7 +57,7 @@ class DeviceCommandRouter(private val activity: Activity) {
 
     private fun torch(on: Boolean, report: (String) -> Unit): Boolean {
         return try {
-            val manager = activity.getSystemService(CameraManager::class.java)
+            val manager = appContext.getSystemService(CameraManager::class.java)
             val id = manager.cameraIdList.firstOrNull {
                 manager.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
