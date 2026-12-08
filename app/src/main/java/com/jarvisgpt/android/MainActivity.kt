@@ -25,11 +25,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var active = false
     private var waiting = false
+    private var pendingTorchCommand: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private val router by lazy { DeviceCommandRouter(this) }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startHandsFree() else speak("Preciso da permissão do microfone.")
+    }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val pending = pendingTorchCommand
+        pendingTorchCommand = null
+        if (granted && pending != null) router.execute(pending) { speak(it) }
+        else if (!granted) speak("A permissão da câmara é necessária para usar a lanterna.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,6 +108,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun runCommand(command: String) {
+        val normalized = command.lowercase(Locale.ROOT)
+        if ((normalized.contains("lanterna") || normalized.contains("flashlight")) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            pendingTorchCommand = command
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
         val found = router.execute(command) { speak(it) }
         if (!found) speak("Ainda não reconheço esse comando. Experimenta abrir WhatsApp, abrir Wi-Fi, abrir Bluetooth, abrir câmara, ligar lanterna, aumentar volume, diminuir volume, ligar para um número ou escrever SMS para um número.")
         handler.postDelayed({ listen() }, 1400)
