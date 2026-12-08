@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">JARVIS GPT</string>
+    <string name="accessibility_description">Permite ao JARVIS identificar elementos acessíveis do ecrã e executar ações solicitadas pelo utilizador.</string>
+    <string name="voice_channel_name">JARVIS — escuta por voz</string>
+    <string name="voice_notification">JARVIS está ativo. Diga “Jarvis” para começar. Toque para parar.</string>
+</resources>
