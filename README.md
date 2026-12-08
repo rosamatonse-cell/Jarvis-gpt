@@ -60,7 +60,7 @@ These are product goals, not claims that they are already implemented. Every fea
 91. Permission dashboard. 92. Explain permission purpose. 93. Per-action confirmation. 94. Confirmation timeout and cancel. 95. Emergency stop phrase. 96. Protected local settings storage. 97. Never expose backend secrets in APK. 98. Online/offline status. 99. Diagnostics and recovery. 100. Microphone/accessibility service status indicator.
 
 ## Build status
-This repository currently contains the initial product specification. A working APK has **not** been built or tested on a physical device. Next: create the native Android scaffold, implement permission-aware services, integrate speech, then test on the Tecno Spark 8C.
+The native app scaffold and first offline hands-free voice cycle have been committed. The GitHub Actions build and physical-device tests are still required before an APK can be described as working.
 
 ## Security
 Do not commit API keys, signing keys, personal data, or large speech-model binaries. Use environment secrets on the backend. Check licenses of every external library and model before distribution.
