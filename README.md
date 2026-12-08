@@ -13,6 +13,14 @@ Native Android assistant designed for hands-free voice interaction, offline spee
 - Sending messages, deleting content, placing calls, and modifying personal data require explicit confirmation.
 - Hands-free listening uses a visible foreground microphone service and persistent notification. No covert recording.
 
+## Implemented in the current branch (not yet device-validated)
+- Portuguese wake phrase flow: say "Jarvis", then give a command; also accepts "Jarvis, [command]".
+- Spoken responses use Android's installed TextToSpeech engine.
+- The speech recognizer currently comes from Android's speech service. Its offline behavior depends on the phone's installed speech provider and language pack; **Sherpa-ONNX is not integrated yet**.
+- Initial voice commands: open WhatsApp/YouTube/Chrome, open Wi-Fi/Bluetooth/system/location settings, open camera, switch flashlight (after camera permission), raise/lower media volume, open the dialer for a number, and open the SMS composer. Calls and SMS are not sent automatically.
+- This listening loop has not been verified on the Tecno Spark 8C and is not a guaranteed always-on wake-word engine when the app is backgrounded, force-stopped, or restricted by battery management.
+- The 100-item catalogue below remains a roadmap. Contacts, full SMS/call management, screenshots, files, notification reading, full accessibility automation, Render brain connection, and the complete offline Sherpa-ONNX ASR/TTS/KWS pipeline are not complete.
+
 ## Android limitations
 The app will use native Android APIs, runtime permissions, and an AccessibilityService only after the user enables it. Android does not allow an ordinary app to silently grant permissions, bypass the lock screen, freely toggle every protected setting, or control all other apps without restrictions. Wi-Fi and Bluetooth changes may require Android system panels; SMS and call capabilities may require special default-app roles or distribution-policy review.
 
