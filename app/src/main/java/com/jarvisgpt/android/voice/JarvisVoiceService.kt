@@ -140,7 +140,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         worker.execute {
             var wakeRecognizer: Recognizer? = null
             try {
-                wakeRecognizer = Recognizer(model, sampleRate.toFloat(), "[\"jarvis\", \"ola jarvis\", \"olá jarvis\"]")
+                val activeWakeRecognizer = Recognizer(model, sampleRate.toFloat(), "[\"jarvis\", \"ola jarvis\", \"olá jarvis\"]")
+                wakeRecognizer = activeWakeRecognizer
                 val audio = createRecorder()
                 recorder = audio
                 audio.startRecording()
@@ -148,14 +149,14 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 while (running) {
                     val count = audio.read(buffer, 0, buffer.size)
                     if (count <= 0) continue
-                    val accepted = wakeRecognizer.acceptWaveForm(buffer, count)
-                    val json = if (accepted) wakeRecognizer.result else wakeRecognizer.partialResult
+                    val accepted = activeWakeRecognizer.acceptWaveForm(buffer, count)
+                    val json = if (accepted) activeWakeRecognizer.result else activeWakeRecognizer.partialResult
                     val heard = JSONObject(json).optString(if (accepted) "text" else "partial")
                     if (heard.contains("jarvis", ignoreCase = true)) {
                         nextMode = MODE_COMMAND
                         updateNotification("Jarvis ativado — prepara o comando")
                         releaseRecorder()
-                        wakeRecognizer.close()
+                        activeWakeRecognizer.close()
                         wakeRecognizer = null
                         speak("Estou a ouvir.")
                         return@execute
