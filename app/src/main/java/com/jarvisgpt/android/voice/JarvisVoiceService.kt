@@ -8,6 +8,7 @@ import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -78,9 +79,29 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
+            val engine = tts
+            if (engine == null) {
+                updateNotification("Motor de voz indisponível")
+                return
+            }
+            // Try Portuguese variants first; some Android installations do not
+            // have pt-PT voice data installed even though TTS itself exists.
+            val ptStatus = engine.setLanguage(Locale.forLanguageTag("pt-PT"))
+            val selectedStatus = if (ptStatus == TextToSpeech.LANG_MISSING_DATA ||
+                ptStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.forLanguageTag("pt-BR"))
+            } else ptStatus
+            if (selectedStatus == TextToSpeech.LANG_MISSING_DATA ||
+                selectedStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.language = Locale.getDefault()
+            }
+            engine.setSpeechRate(0.95f)
+            engine.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build())
             ttsReady = true
-            tts?.language = Locale.forLanguageTag("pt-PT")
-            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) {
                     main.post {
@@ -91,10 +112,20 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    main.post { if (running) beginWakeListening() }
+                    main.post {
+                        updateNotification("Falha ao reproduzir voz; a escuta continua")
+                        if (running) {
+                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                        }
+                    }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    main.post { if (running) beginWakeListening() }
+                    main.post {
+                        updateNotification("Falha no áudio TTS ($errorCode)")
+                        if (running) {
+                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                        }
+                    }
                 }
             })
         }
@@ -288,7 +319,14 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         main.post {
             updateNotification(text)
             if (ttsReady) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-${System.nanoTime()}")
+                val result = try {
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-${System.nanoTime()}")
+                        ?: TextToSpeech.ERROR
+                } catch (_: Exception) { TextToSpeech.ERROR }
+                if (result == TextToSpeech.ERROR) {
+                    updateNotification("Não foi possível reproduzir a resposta de voz")
+                    if (running) main.postDelayed({ if (running) speak(text) }, 1200)
+                }
             } else if (running) {
                 main.postDelayed({ if (running) speak(text) }, 500)
             }
