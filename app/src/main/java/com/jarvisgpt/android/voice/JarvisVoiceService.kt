@@ -27,8 +27,6 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
@@ -141,24 +139,13 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private fun ensurePortugueseModel(): File {
         val target = File(filesDir, MODEL_DIR)
         if (File(target, "am/final.mdl").exists()) return target
-        val archive = File(cacheDir, "vosk-pt.zip")
         val staging = File(filesDir, "$MODEL_DIR-installing")
         staging.deleteRecursively()
-        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 30000
-            readTimeout = 60000
-            requestMethod = "GET"
-        }
-        try {
-            connection.connect()
-            if (connection.responseCode !in 200..299) error("Download HTTP ${connection.responseCode}")
-            BufferedInputStream(connection.inputStream).use { input ->
-                FileOutputStream(archive).use { output -> input.copyTo(output) }
-            }
-        } finally { connection.disconnect() }
         val root = staging.canonicalFile
         staging.mkdirs()
-        ZipInputStream(archive.inputStream().buffered()).use { zip ->
+        // The model ZIP is bundled in the APK by the GitHub Actions build.
+        // No first-run network download is required on the user's phone.
+        ZipInputStream(BufferedInputStream(assets.open(MODEL_ASSET))).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val out = File(staging, entry.name).canonicalFile
@@ -172,7 +159,6 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 entry = zip.nextEntry
             }
         }
-        archive.delete()
         val extracted = File(staging, MODEL_DIR)
         if (!File(extracted, "am/final.mdl").exists()) {
             staging.deleteRecursively()
@@ -400,7 +386,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         private const val MODE_WAKE = 0
         private const val MODE_COMMAND = 1
         private const val MODEL_DIR = "vosk-model-small-pt-0.3"
-        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip"
+        private const val MODEL_ASSET = "vosk-model-small-pt-0.3.zip"
         private const val BRAIN_CHAT_URL = "https://jarvis-ai-lfc.onrender.com/api/chat"
     }
 }
