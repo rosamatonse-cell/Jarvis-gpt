@@ -151,8 +151,7 @@ function makeMcpServer() {
     { check: "Portuguese TTS", method: "speak test phrase and report engine result", availability: "requires app integration and user action" },
     { check: "Battery, Android version, memory", method: "Android system diagnostics", availability: "requires app integration" },
     { check: "Device commands", method: "permission-aware command self-tests", availability: "requires app integration; sensitive actions need confirmation" }
-  ], null, 2) }] }))
-  }));
+  ], null, 2) }] }));
 
   return server;
 }
@@ -174,7 +173,8 @@ const httpServer = http.createServer(async (req, res) => {
     res.on("close", () => { transport.close(); mcp.close(); });
     try {
       await mcp.connect(transport);
-      await transport.handleRequest(req, res);
+      const body = req.method === "POST" ? await readJson(req) : undefined;
+      await transport.handleRequest(req, res, body);
     } catch (error) {
       if (!res.headersSent) send(res, 500, { error: error.message });
     }
