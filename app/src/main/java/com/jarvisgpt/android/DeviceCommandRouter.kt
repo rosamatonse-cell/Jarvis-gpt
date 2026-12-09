@@ -18,7 +18,7 @@ class DeviceCommandRouter(context: Context) {
 
     fun executeVoiceCommand(raw: String): String {
         val command = normalize(raw)
-        return try {
+        val response = try {
             when {
                 command == "whatsapp" || command.contains("abrir whatsapp") -> launch("com.whatsapp", "A abrir WhatsApp.")
                 command == "youtube" || command.contains("abrir youtube") -> launch("com.google.android.youtube", "A abrir YouTube.")
@@ -68,6 +68,8 @@ class DeviceCommandRouter(context: Context) {
         } catch (_: Exception) {
             "Não consegui executar esse comando. Verifica as permissões do Android."
         }
+        JarvisHistory.add(appContext, raw, response)
+        return response
     }
 
     private fun launch(packageName: String, message: String): String {
