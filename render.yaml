@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: jarvis-mcp
+    runtime: node
+    plan: free
+    rootDir: mcp
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: JARVIS_MCP_API_KEY
+        sync: false
+      - key: JARVIS_BRAIN_HEALTH_URL
+        value: https://jarvis-ai-lfc.onrender.com/api/health
+      - key: JARVIS_BRAIN_CHAT_URL
+        value: https://jarvis-ai-lfc.onrender.com/api/chat
+      - key: JARVIS_DEVICE_ID
+        value: tecno-spark-8c
