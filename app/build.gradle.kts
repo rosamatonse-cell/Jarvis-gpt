@@ -15,7 +15,7 @@ android {
 
         // Build only the 64-bit ARM native libraries used by the Tecno Spark 8C.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
     compileOptions {
