@@ -18,6 +18,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Bundle Portuguese offline speech model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 --retry-delay 2 \
+            "https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-pt-0.3.zip" \
+            -o app/src/main/assets/vosk-model-small-pt-0.3.zip
+          echo "6e1ce909032e1afa7a88e68a3d628ecafff302bdf195befab308826c395e93b7  app/src/main/assets/vosk-model-small-pt-0.3.zip" | sha256sum -c -
       - name: Assemble debug APK
         run: gradle assembleDebug
       - name: Upload debug APK
