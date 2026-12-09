@@ -68,7 +68,7 @@ class DeviceCommandRouter(context: Context) {
         } catch (_: Exception) {
             "Não consegui executar esse comando. Verifica as permissões do Android."
         }
-        JarvisHistory.add(appContext, raw, response)
+        if (!response.startsWith("Ainda não reconheço")) JarvisHistory.add(appContext, raw, response)
         return response
     }
 
