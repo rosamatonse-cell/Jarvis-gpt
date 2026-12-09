@@ -13,6 +13,13 @@ Native Android assistant designed for hands-free voice interaction, offline spee
 - Sending messages, deleting content, placing calls, and modifying personal data require explicit confirmation.
 - Hands-free listening uses a visible foreground microphone service and persistent notification. No covert recording.
 
+## Google Play permission-minimization decisions
+- The initial build requests only Internet, microphone, camera (for flashlight control), foreground microphone service, notifications, and vibration.
+- No SMS, call-log, contacts, broad storage, location, or notification-listener permissions are requested in the initial build.
+- AccessibilityService is not declared in the initial manifest. It will only be added if a finished, user-directed core feature requires it and the Play policy declaration/disclosure can be satisfied.
+- Microphone use is explained in the app before activation; Android displays a persistent foreground-service notification with an in-app stop control.
+- Camera permission is used for the flashlight through Android CameraManager; if denied, voice features remain available.
+
 ## Hands-free voice implementation in this branch
 - Native Android foreground service with a persistent notification while the microphone is active.
 - Offline wake-word detection for **"Jarvis"** using Vosk; after activation, it captures a spoken command and stops after approximately 1.2 seconds of detected silence.
@@ -21,11 +28,10 @@ Native Android assistant designed for hands-free voice interaction, offline spee
 - Starter spoken commands: open WhatsApp/YouTube/Chrome, open Wi-Fi/Bluetooth/system/location settings, open camera, toggle flashlight where Android permissions allow, adjust media volume, open the dialer, and open an SMS draft. Calls and SMS are not sent automatically.
 - The Vosk Portuguese small model is a compact mobile model, but its published benchmark indicates recognition limitations; real-world accuracy for Mozambican Portuguese must be tested on the target phone.
 - Recognized text that is not a local device command is sent to the existing Render endpoint `https://jarvis-ai-lfc.onrender.com/api/chat`; only text is sent, never the raw microphone audio. The backend uses its configured Groq provider. The Android request allows a 30-second connection timeout and 60-second response timeout for Render cold starts.
-- This implementation has not yet been built successfully or tested on a physical Tecno Spark 8C. Background microphone operation is subject to Android foreground-service and battery-management rules.
-- The full 100-function catalogue, contacts, full SMS/call management, screenshots, file management, and full accessibility automation remain incomplete.
+- This implementation has not yet been tested on a physical Tecno Spark 8C. Background microphone operation is subject to Android foreground-service and battery-management rules.
 
 ## Android limitations
-The app will use native Android APIs, runtime permissions, and an AccessibilityService only after the user enables it. Android does not allow an ordinary app to silently grant permissions, bypass the lock screen, freely toggle every protected setting, or control all other apps without restrictions. Wi-Fi and Bluetooth changes may require Android system panels; SMS and call capabilities may require special default-app roles or distribution-policy review.
+The app will use native Android APIs and runtime permissions. Android does not allow an ordinary app to silently grant permissions, bypass the lock screen, freely toggle every protected setting, or control all other apps without restrictions. Wi-Fi and Bluetooth changes may require Android system panels; SMS and call capabilities may require special default-app roles or distribution-policy review. Fully switching the phone off/on by voice is not available to ordinary third-party apps.
 
 ## 100-function roadmap
 These are product goals, not claims that they are already implemented. Every feature requires API-level, permission, device and policy validation.
@@ -61,7 +67,7 @@ These are product goals, not claims that they are already implemented. Every fea
 91. Permission dashboard. 92. Explain permission purpose. 93. Per-action confirmation. 94. Confirmation timeout and cancel. 95. Emergency stop phrase. 96. Protected local settings storage. 97. Never expose backend secrets in APK. 98. Online/offline status. 99. Diagnostics and recovery. 100. Microphone/accessibility service status indicator.
 
 ## Build status
-The native app scaffold and first offline hands-free voice cycle have been committed. The GitHub Actions build and physical-device tests are still required before an APK can be described as working.
+The native app scaffold and first offline hands-free voice cycle are committed. The GitHub Actions build has succeeded for the previous commit; this permission-minimization update must pass a fresh build and physical-device tests before an APK can be described as working.
 
 ## Security
 Do not commit API keys, signing keys, personal data, or large speech-model binaries. Use environment secrets on the backend. Check licenses of every external library and model before distribution.
