@@ -140,7 +140,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
     private fun ensurePortugueseModel(): File {
         val target = File(filesDir, MODEL_DIR)
-        if (File(target, "am/final.mdl").exists()) return target
+        if (File(target, "final.mdl").exists()) return target
         val staging = File(filesDir, "$MODEL_DIR-installing")
         staging.deleteRecursively()
         val root = staging.canonicalFile
@@ -162,7 +162,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             }
         }
         val extracted = File(staging, MODEL_DIR)
-        if (!File(extracted, "am/final.mdl").exists()) {
+        if (!File(extracted, "final.mdl").exists()) {
             staging.deleteRecursively()
             error("Modelo de voz incompleto ou ZIP inválido")
         }
@@ -171,7 +171,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             extracted.copyRecursively(target, overwrite = true)
         }
         staging.deleteRecursively()
-        if (!File(target, "am/final.mdl").exists()) error("Não foi possível instalar o modelo de voz")
+        if (!File(target, "final.mdl").exists()) error("Não foi possível instalar o modelo de voz")
         return target
     }
 
