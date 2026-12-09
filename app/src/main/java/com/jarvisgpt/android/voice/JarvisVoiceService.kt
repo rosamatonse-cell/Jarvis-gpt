@@ -213,7 +213,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             } else {
                 val localResponse = router.executeVoiceCommand(command)
                 val response = if (localResponse.startsWith("Ainda não reconheço")) {
-                    askOnlineBrain(command)
+                    askOnlineBrain(command).also { JarvisHistory.add(applicationContext, command, it) }
                 } else localResponse
                 nextMode = MODE_WAKE
                 speak(response)
