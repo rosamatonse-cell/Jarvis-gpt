@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(12))
         }
         page.addView(status)
-        page.addView(text("Diz «Jarvis» e depois o teu comando.", 14f, 0xFFD4E1EA.toInt(), false).apply {
+        page.addView(text("A primeira ativação prepara o reconhecimento de voz. Quando a notificação indicar «Ativo», diz «Jarvis» e depois o teu comando.", 14f, 0xFFD4E1EA.toInt(), false).apply {
             gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(16))
         })
         page.addView(button("ATIVAR MODO MÃOS-LIVRES", true) { activateVoice() }, full())
@@ -103,7 +103,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun launchVoice() {
         ContextCompat.startForegroundService(this, Intent(this, JarvisVoiceService::class.java))
-        listening = true; orb.setActive(true); showStatus("JARVIS ATIVO · DIZ «JARVIS»")
+        listening = true; orb.setActive(false); showStatus("A PREPARAR VOZ OFFLINE… AGUARDA")
     }
     private fun stopVoice() {
         stopService(Intent(this, JarvisVoiceService::class.java))
