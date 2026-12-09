@@ -9,6 +9,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.AudioAttributes
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -257,7 +259,10 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             } else {
                 val localResponse = router.executeVoiceCommand(command)
                 val response = if (localResponse.startsWith("Ainda não reconheço")) {
-                    askOnlineBrain(command).also { JarvisHistory.add(applicationContext, command, it) }
+                    val onlineReply = if (hasValidatedInternet()) askOnlineBrain(command) else null
+                    (onlineReply ?: offlineFallback(command)).also {
+                        JarvisHistory.add(applicationContext, command, it)
+                    }
                 } else localResponse
                 nextMode = MODE_WAKE
                 speak(response)
@@ -266,8 +271,24 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
 
+    /** True only when Android confirms a validated Internet connection. */
+    private fun hasValidatedInternet(): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /** Local fallback when no usable Internet or the online server is unavailable. */
+    private fun offlineFallback(message: String): String {
+        return "Estou em modo offline. Ainda consigo executar comandos disponíveis neste telemóvel, " +
+            "mas para responder a perguntas gerais e consultar informações atuais preciso de Internet. " +
+            "Quando a ligação voltar, passo automaticamente para o modo online."
+    }
+
     /** Sends only recognized text to the existing Render API; microphone audio stays on-device. */
-    private fun askOnlineBrain(message: String): String {
+    private fun askOnlineBrain(message: String): String? {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(BRAIN_CHAT_URL).openConnection() as HttpURLConnection).apply {
@@ -287,15 +308,9 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val data = JSONObject(responseText.ifBlank { "{}" })
-            if (status in 200..299) {
-                data.optString("reply").takeIf { it.isNotBlank() }
-                    ?: "O cérebro online não devolveu uma resposta."
-            } else {
-                data.optString("error").takeIf { it.isNotBlank() }
-                    ?: "O servidor JARVIS respondeu com erro $status."
-            }
+            if (status in 200..299) data.optString("reply").takeIf { it.isNotBlank() } else null
         } catch (_: Exception) {
-            "Não consegui ligar ao cérebro online. Verifica a Internet e tenta novamente."
+            null
         } finally {
             connection?.disconnect()
         }
