@@ -16,6 +16,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import com.jarvisgpt.android.DeviceCommandRouter
+import com.jarvisgpt.android.JarvisHistory
 import com.jarvisgpt.android.MainActivity
 import com.jarvisgpt.android.R
 import org.json.JSONObject
