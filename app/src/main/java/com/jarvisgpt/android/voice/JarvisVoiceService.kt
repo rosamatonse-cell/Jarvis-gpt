@@ -179,10 +179,10 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             error("Modelo de voz incompleto ou ZIP inválido")
         }
         target.deleteRecursively()
-        if (!staging.renameTo(target)) {
-            staging.copyRecursively(target, overwrite = true)
-            staging.deleteRecursively()
+        if (!extracted.renameTo(target)) {
+            extracted.copyRecursively(target, overwrite = true)
         }
+        staging.deleteRecursively()
         if (!File(target, "am/final.mdl").exists()) error("Não foi possível instalar o modelo de voz")
         return target
     }
