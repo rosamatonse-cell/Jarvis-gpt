@@ -117,8 +117,25 @@ class MainActivity : AppCompatActivity() {
         showStatus(result.uppercase())
     }
     private fun showHistory() {
-        AlertDialog.Builder(this).setTitle("Histórico")
-            .setMessage("O histórico de comandos ainda não está disponível nesta versão.")
+        val content = TextView(this).apply {
+            text = JarvisHistory.format(this@MainActivity)
+            textSize = 14f
+            setTextColor(0xFFE4F5F7.toInt())
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        val scroll = ScrollView(this).apply { addView(content) }
+        AlertDialog.Builder(this).setTitle("Histórico de comandos")
+            .setView(scroll)
+            .setNeutralButton("Apagar histórico") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Apagar histórico?")
+                    .setMessage("Esta ação apaga os comandos guardados apenas neste telemóvel.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Apagar") { _, _ ->
+                        JarvisHistory.clear(this)
+                        showHistory()
+                    }.show()
+            }
             .setPositiveButton("Fechar", null).show()
     }
     private fun showSettings() {
