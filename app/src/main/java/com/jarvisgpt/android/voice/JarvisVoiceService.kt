@@ -26,6 +26,7 @@ import org.vosk.Recognizer
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -69,8 +70,9 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                     updateNotification("Ativo — diz «Jarvis»")
                     beginWakeListening()
                 } catch (error: Exception) {
-                    updateNotification("Não foi possível preparar a voz offline")
-                    speak("Não consegui preparar o reconhecimento offline. Verifica a internet e tenta novamente.")
+                    val detail = error.message?.take(100) ?: error.javaClass.simpleName
+                    updateNotification("Falha ao preparar voz: $detail")
+                    speak("Falha ao preparar a voz offline. $detail")
                 }
             }
         }
@@ -78,6 +80,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) {
+            ttsReady = false
+            updateNotification("Motor de voz não iniciou (código $status)")
+            return
+        }
         if (status == TextToSpeech.SUCCESS) {
             val engine = tts
             if (engine == null) {
@@ -135,6 +142,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         val target = File(filesDir, MODEL_DIR)
         if (File(target, "am/final.mdl").exists()) return target
         val archive = File(cacheDir, "vosk-pt.zip")
+        val staging = File(filesDir, "$MODEL_DIR-installing")
+        staging.deleteRecursively()
         val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
             readTimeout = 60000
@@ -147,11 +156,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 FileOutputStream(archive).use { output -> input.copyTo(output) }
             }
         } finally { connection.disconnect() }
-        val root = filesDir.canonicalFile
+        val root = staging.canonicalFile
+        staging.mkdirs()
         ZipInputStream(archive.inputStream().buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                val out = File(filesDir, entry.name).canonicalFile
+                val out = File(staging, entry.name).canonicalFile
                 require(out.path.startsWith(root.path + File.separator)) { "Entrada ZIP inválida" }
                 if (entry.isDirectory) out.mkdirs()
                 else {
@@ -163,7 +173,17 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             }
         }
         archive.delete()
-        if (!File(target, "am/final.mdl").exists()) error("Modelo de voz incompleto")
+        val extracted = File(staging, MODEL_DIR)
+        if (!File(extracted, "am/final.mdl").exists()) {
+            staging.deleteRecursively()
+            error("Modelo de voz incompleto ou ZIP inválido")
+        }
+        target.deleteRecursively()
+        if (!staging.renameTo(target)) {
+            staging.copyRecursively(target, overwrite = true)
+            staging.deleteRecursively()
+        }
+        if (!File(target, "am/final.mdl").exists()) error("Não foi possível instalar o modelo de voz")
         return target
     }
 
@@ -177,10 +197,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 val audio = createRecorder()
                 recorder = audio
                 audio.startRecording()
+                check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "O microfone não começou a gravar" }
                 val buffer = ByteArray(bufferSize)
                 while (running) {
                     val count = audio.read(buffer, 0, buffer.size)
-                    if (count <= 0) continue
+                    if (count < 0) throw IOException("Erro de leitura do microfone: $count")
+                    if (count == 0) continue
                     val accepted = activeWakeRecognizer.acceptWaveForm(buffer, count)
                     val json = if (accepted) activeWakeRecognizer.result else activeWakeRecognizer.partialResult
                     val heard = JSONObject(json).optString(if (accepted) "text" else "partial")
@@ -194,8 +216,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                         return@execute
                     }
                 }
-            } catch (_: Exception) {
-                if (running) updateNotification("Erro na escuta offline")
+            } catch (error: Exception) {
+                if (running) updateNotification("Falha no microfone: ${error.message?.take(70) ?: error.javaClass.simpleName}")
             } finally {
                 try { wakeRecognizer?.close() } catch (_: Exception) {}
                 releaseRecorder()
@@ -215,6 +237,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 val audio = createRecorder()
                 recorder = audio
                 audio.startRecording()
+                check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "O microfone não começou a gravar" }
                 val buffer = ByteArray(bufferSize)
                 var voiceStarted = false
                 var silenceMs = 0L
@@ -232,7 +255,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 }
                 val finalJson = commandRecognizer.finalResult
                 command = JSONObject(finalJson).optString("text").trim()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                updateNotification("Falha ao captar comando: ${error.message?.take(70) ?: error.javaClass.simpleName}")
                 command = ""
             } finally {
                 try { recognizer?.close() } catch (_: Exception) {}
@@ -324,8 +348,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                         ?: TextToSpeech.ERROR
                 } catch (_: Exception) { TextToSpeech.ERROR }
                 if (result == TextToSpeech.ERROR) {
-                    updateNotification("Não foi possível reproduzir a resposta de voz")
-                    if (running) main.postDelayed({ if (running) speak(text) }, 1200)
+                    updateNotification("Motor de voz recusou a reprodução")
+                    if (running && ttsReady) main.postDelayed({ if (running) speak(text) }, 2500)
                 }
             } else if (running) {
                 main.postDelayed({ if (running) speak(text) }, 500)
