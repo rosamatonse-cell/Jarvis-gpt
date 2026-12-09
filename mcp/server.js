@@ -164,7 +164,9 @@ const httpServer = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === "/mcp") {
-    if (!authorized(req)) return send(res, 401, { error: "Unauthorized: configure and send Bearer JARVIS_MCP_API_KEY." });
+    // ChatGPT custom connectors configured as "No authentication" cannot send
+    // this server's private Bearer key. Keep the MCP tools read/test-only and
+    // require the Bearer key for every Android device bridge endpoint below.
     if (req.method !== "POST" && req.method !== "GET" && req.method !== "DELETE") {
       return send(res, 405, { error: "Method not allowed" });
     }
