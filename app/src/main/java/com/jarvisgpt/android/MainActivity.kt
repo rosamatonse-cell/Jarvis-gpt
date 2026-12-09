@@ -15,25 +15,39 @@ import com.jarvisgpt.android.voice.JarvisVoiceService
 
 class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
+
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startVoiceService() else show("A permissão do microfone é obrigatória para mãos-livres.")
+        if (granted) startVoiceService()
+        else show("Sem microfone, o modo mãos-livres não pode funcionar.")
     }
+
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoiceServiceWithNotifications()
         else {
-            show("Sem permissão da câmara, a lanterna não poderá ser controlada. A voz continuará disponível.")
+            show("Voz disponível sem lanterna. Para controlar a lanterna, autoriza a câmara nas definições.")
             startVoiceServiceWithNotifications()
         }
     }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startAfterNotificationPermission() }
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        startAfterNotificationPermission()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val explanation = TextView(this).apply {
+            text = "O microfone só é usado enquanto o serviço de voz estiver ativo. O Android mostra uma notificação permanente e podes parar a escuta a qualquer momento. A permissão da câmara é usada para controlar a lanterna."
+            textSize = 14f
+            setPadding(24, 12, 24, 24)
+        }
+
         status = TextView(this).apply {
             text = "JARVIS GPT\nAssistente pessoal mãos-livres"
             textSize = 20f
-            setPadding(24, 36, 24, 24)
+            setPadding(24, 36, 24, 12)
         }
+
         val start = Button(this).apply {
             text = "Ativar JARVIS mãos-livres"
             setOnClickListener {
@@ -42,6 +56,7 @@ class MainActivity : AppCompatActivity() {
                 } else startVoiceService()
             }
         }
+
         val stop = Button(this).apply {
             text = "Desativar escuta"
             setOnClickListener {
@@ -49,14 +64,14 @@ class MainActivity : AppCompatActivity() {
                 show("Escuta desligada.")
             }
         }
-        val access = Button(this).apply {
-            text = "Configurar acessibilidade"
-            setOnClickListener { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }
+
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
-            addView(status); addView(start); addView(stop); addView(access)
+            addView(status)
+            addView(explanation)
+            addView(start)
+            addView(stop)
         })
     }
 
@@ -69,7 +84,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startVoiceServiceWithNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
@@ -81,5 +98,7 @@ class MainActivity : AppCompatActivity() {
         show("JARVIS ativo. Diz «Jarvis, ligar lanterna» ou «Jarvis, desligar lanterna».")
     }
 
-    private fun show(message: String) { status.text = "JARVIS GPT\n$message" }
+    private fun show(message: String) {
+        status.text = "JARVIS GPT\n$message"
+    }
 }
