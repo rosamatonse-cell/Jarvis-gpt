@@ -55,17 +55,19 @@ const GITHUB_REPOSITORY = process.env.JARVIS_GITHUB_REPOSITORY || "rosamatonse-c
 const GITHUB_WRITE_KEY = process.env.JARVIS_MCP_GITHUB_WRITE_KEY || "";
 const GH_API = "https://api.github.com";
 function assertWriteAccess(input) {
-  if (!GITHUB_TOKEN) throw new Error("GitHub integration missing JARVIS_MCP_GITHUB_TOKEN.");
+  if (!GITHUB_TOKEN) throw new Error("GitHub write access is not configured: add JARVIS_MCP_GITHUB_TOKEN to Render.");
   if (!GITHUB_WRITE_KEY || input.writeKey !== GITHUB_WRITE_KEY) throw new Error("Write denied: valid private writeKey required.");
 }
 function ghPath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
 async function githubRequest(path, options = {}) {
-  if (!GITHUB_TOKEN) throw new Error("GitHub integration missing JARVIS_MCP_GITHUB_TOKEN.");
+  if (path.startsWith("/search/code") && !GITHUB_TOKEN) {
+    throw new Error("GitHub code search requires JARVIS_MCP_GITHUB_TOKEN; ordinary public-repository reads do not.");
+  }
   const response = await fetch(GH_API + path, {
     ...options,
     headers: {
       accept: "application/vnd.github+json",
-      authorization: "Bearer " + GITHUB_TOKEN,
+      ...(GITHUB_TOKEN ? { authorization: "Bearer " + GITHUB_TOKEN } : {}),
       "x-github-api-version": "2022-11-28",
       ...(options.body ? { "content-type": "application/json" } : {}),
       ...(options.headers || {})
