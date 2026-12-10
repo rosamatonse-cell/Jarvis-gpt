@@ -48,6 +48,40 @@ function latestReport(deviceId) {
   return [...reports].reverse().find((r) => r.deviceId === deviceId) || null;
 }
 
+
+// Scoped GitHub integration. The token is server-side only and is never returned.
+const GITHUB_TOKEN = process.env.JARVIS_MCP_GITHUB_TOKEN || "";
+const GITHUB_REPOSITORY = process.env.JARVIS_GITHUB_REPOSITORY || "rosamatonse-cell/Jarvis-gpt";
+const GITHUB_WRITE_KEY = process.env.JARVIS_MCP_GITHUB_WRITE_KEY || "";
+const GH_API = "https://api.github.com";
+function assertWriteAccess(input) {
+  if (!GITHUB_TOKEN) throw new Error("GitHub write access is not configured: add JARVIS_MCP_GITHUB_TOKEN to Render.");
+  if (!GITHUB_WRITE_KEY || input.writeKey !== GITHUB_WRITE_KEY) throw new Error("Write denied: valid private writeKey required.");
+}
+function ghPath(path) { return path.split("/").map(encodeURIComponent).join("/"); }
+async function githubRequest(path, options = {}) {
+  if (path.startsWith("/search/code") && !GITHUB_TOKEN) {
+    throw new Error("GitHub code search requires JARVIS_MCP_GITHUB_TOKEN; ordinary public-repository reads do not.");
+  }
+  const response = await fetch(GH_API + path, {
+    ...options,
+    headers: {
+      accept: "application/vnd.github+json",
+      ...(GITHUB_TOKEN ? { authorization: "Bearer " + GITHUB_TOKEN } : {}),
+      "x-github-api-version": "2022-11-28",
+      ...(options.body ? { "content-type": "application/json" } : {}),
+      ...(options.headers || {})
+    }
+  });
+  const raw = await response.text();
+  let data;
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw: raw.slice(0, 30000) }; }
+  if (!response.ok) throw new Error("GitHub API " + response.status + ": " + (data.message || raw.slice(0, 500)));
+  return data;
+}
+function ghText(value) { return JSON.stringify(value, null, 2); }
+function ghRef(branch) { return branch.split("/").map(encodeURIComponent).join("/"); }
+
 function makeMcpServer() {
   const server = new McpServer({ name: "jarvis-gpt", version: "1.0.0" });
 
@@ -152,6 +186,98 @@ function makeMcpServer() {
     { check: "Battery, Android version, memory", method: "Android system diagnostics", availability: "requires app integration" },
     { check: "Device commands", method: "permission-aware command self-tests", availability: "requires app integration; sensitive actions need confirmation" }
   ], null, 2) }] }));
+
+
+  const gh = (name, title, description, inputSchema, handler) =>
+    server.registerTool(name, { title, description, inputSchema }, handler);
+
+  gh("jarvis_github_repo_info", "JARVIS repository information", "Reads metadata for the configured JARVIS GitHub repository.", {},
+    async () => { const d = await githubRequest("/repos/" + GITHUB_REPOSITORY); return { content: [{ type: "text", text: ghText({ name:d.full_name, private:d.private, defaultBranch:d.default_branch, url:d.html_url, updatedAt:d.updated_at, permissions:d.permissions }) }] }; });
+
+  gh("jarvis_github_list_branches", "List JARVIS branches", "Lists branches and latest commit SHAs.", { perPage:z.number().int().min(1).max(100).default(30) },
+    async ({perPage}) => { const d = await githubRequest("/repos/" + GITHUB_REPOSITORY + "/branches?per_page=" + perPage); return { content:[{type:"text",text:ghText(d.map(x=>({name:x.name,sha:x.commit.sha,protected:x.protected}))) }] }; });
+
+  gh("jarvis_github_read_file", "Read JARVIS source file", "Reads a UTF-8 source file and returns its content and blob SHA.", { path:z.string().min(1).max(500), branch:z.string().default("main") },
+    async ({path,branch}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/contents/"+ghPath(path)+"?ref="+encodeURIComponent(branch)); if(Array.isArray(d)||d.type!=="file") throw new Error("Path is not a single file."); const content=d.encoding==="base64"?Buffer.from(d.content,"base64").toString("utf8"):d.content; return {content:[{type:"text",text:ghText({path:d.path,sha:d.sha,size:d.size,url:d.html_url,content})}]}; });
+
+  gh("jarvis_github_search_code", "Search JARVIS code", "Searches indexed source code in the configured repository.", { query:z.string().min(1).max(200), perPage:z.number().int().min(1).max(30).default(10) },
+    async ({query,perPage}) => { const d=await githubRequest("/search/code?q="+encodeURIComponent(query+" repo:"+GITHUB_REPOSITORY)+"&per_page="+perPage); return {content:[{type:"text",text:ghText({total:d.total_count,items:(d.items||[]).map(x=>({path:x.path,url:x.html_url,sha:x.sha}))})}]}; });
+
+  gh("jarvis_github_get_commit", "Get JARVIS commit", "Reads commit metadata and changed-file summaries.", { sha:z.string().min(7).max(64) },
+    async ({sha}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/commits/"+encodeURIComponent(sha)); return {content:[{type:"text",text:ghText({sha:d.sha,message:d.commit?.message,author:d.commit?.author,url:d.html_url,files:(d.files||[]).map(f=>({path:f.filename,status:f.status,additions:f.additions,deletions:f.deletions,patch:f.patch}))})}]}; });
+
+  gh("jarvis_github_compare_commits", "Compare JARVIS commits", "Compares branches or commits and lists changed files.", { base:z.string().min(1), head:z.string().min(1) },
+    async ({base,head}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/compare/"+encodeURIComponent(base)+"..."+encodeURIComponent(head)); return {content:[{type:"text",text:ghText({status:d.status,aheadBy:d.ahead_by,behindBy:d.behind_by,commits:d.total_commits,files:(d.files||[]).map(f=>({path:f.filename,status:f.status,additions:f.additions,deletions:f.deletions}))})}]}; });
+
+  gh("jarvis_github_list_workflows", "List JARVIS workflows", "Lists GitHub Actions workflows for Android builds and checks.", {},
+    async () => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/actions/workflows?per_page=100"); return {content:[{type:"text",text:ghText((d.workflows||[]).map(w=>({id:w.id,name:w.name,path:w.path,state:w.state,url:w.html_url}))) }]}; });
+
+  gh("jarvis_github_list_workflow_runs", "List JARVIS workflow runs", "Lists recent CI and APK build runs.", { perPage:z.number().int().min(1).max(50).default(10), branch:z.string().optional() },
+    async ({perPage,branch}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/actions/runs?per_page="+perPage+(branch?"&branch="+encodeURIComponent(branch):"")); return {content:[{type:"text",text:ghText((d.workflow_runs||[]).map(r=>({id:r.id,name:r.name,status:r.status,conclusion:r.conclusion,branch:r.head_branch,sha:r.head_sha,url:r.html_url,createdAt:r.created_at}))) }]}; });
+
+  gh("jarvis_github_get_workflow_run", "Get JARVIS workflow run", "Checks the state and result of one GitHub Actions run.", { runId:z.number().int().positive() },
+    async ({runId}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/actions/runs/"+runId); return {content:[{type:"text",text:ghText({id:d.id,name:d.name,status:d.status,conclusion:d.conclusion,branch:d.head_branch,sha:d.head_sha,url:d.html_url,createdAt:d.created_at,updatedAt:d.updated_at})}]}; });
+
+  gh("jarvis_github_list_pull_requests", "List JARVIS pull requests", "Lists pull requests for code review.", { state:z.enum(["open","closed","all"]).default("open"), perPage:z.number().int().min(1).max(50).default(20) },
+    async ({state,perPage}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls?state="+state+"&per_page="+perPage); return {content:[{type:"text",text:ghText(d.map(p=>({number:p.number,title:p.title,state:p.state,draft:p.draft,head:p.head.ref,base:p.base.ref,url:p.html_url}))) }]}; });
+
+  gh("jarvis_github_get_pull_request", "Get JARVIS pull request", "Reads pull request details and mergeability.", { pullNumber:z.number().int().positive() },
+    async ({pullNumber}) => { const p=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls/"+pullNumber); return {content:[{type:"text",text:ghText({number:p.number,title:p.title,body:p.body,state:p.state,draft:p.draft,merged:p.merged,mergeable:p.mergeable,head:p.head?.ref,base:p.base?.ref,url:p.html_url})}]}; });
+
+  gh("jarvis_github_get_pull_request_diff", "Review JARVIS pull request diff", "Fetches the textual diff of a pull request for code review.", { pullNumber:z.number().int().positive() },
+    async ({pullNumber}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls/"+pullNumber,{headers:{accept:"application/vnd.github.diff"}}); return {content:[{type:"text",text:typeof d==="string"?d.slice(0,30000):ghText(d)}]}; });
+
+  gh("jarvis_github_list_pull_request_files", "List JARVIS pull request files", "Lists changed files and line counts in a pull request.", { pullNumber:z.number().int().positive() },
+    async ({pullNumber}) => { const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls/"+pullNumber+"/files?per_page=100"); return {content:[{type:"text",text:ghText(d.map(f=>({path:f.filename,status:f.status,additions:f.additions,deletions:f.deletions,changes:f.changes,url:f.blob_url}))) }]}; });
+
+  gh("jarvis_github_create_branch", "Create JARVIS development branch", "Creates a development branch. Requires private writeKey.", { branchName:z.string().min(3).max(100), baseBranch:z.string().default("main"), writeKey:z.string().min(1) },
+    async ({branchName,baseBranch,writeKey}) => { assertWriteAccess({writeKey}); const b=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/ref/heads/"+ghRef(baseBranch)); const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/refs",{method:"POST",body:JSON.stringify({ref:"refs/heads/"+branchName,sha:b.object.sha})}); return {content:[{type:"text",text:ghText({created:true,branch:branchName,sha:d.object.sha})}]}; });
+
+  gh("jarvis_github_create_file", "Create JARVIS source file", "Creates a UTF-8 file on a branch. Requires private writeKey.", { path:z.string().min(1), content:z.string(), branch:z.string().default("main"), message:z.string().min(5), writeKey:z.string().min(1) },
+    async ({path,content,branch,message,writeKey}) => { assertWriteAccess({writeKey}); const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/contents/"+ghPath(path),{method:"PUT",body:JSON.stringify({message,content:Buffer.from(content,"utf8").toString("base64"),branch})}); return {content:[{type:"text",text:ghText({created:true,path,commit:d.commit?.sha,url:d.content?.html_url})}]}; });
+
+  gh("jarvis_github_update_file", "Update JARVIS source file", "Replaces a file using its current blob SHA. Requires private writeKey.", { path:z.string().min(1), content:z.string(), sha:z.string().min(20), branch:z.string().default("main"), message:z.string().min(5), writeKey:z.string().min(1) },
+    async ({path,content,sha,branch,message,writeKey}) => { assertWriteAccess({writeKey}); const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/contents/"+ghPath(path),{method:"PUT",body:JSON.stringify({message,content:Buffer.from(content,"utf8").toString("base64"),sha,branch})}); return {content:[{type:"text",text:ghText({updated:true,path,commit:d.commit?.sha,blobSha:d.content?.sha,url:d.content?.html_url})}]}; });
+
+  gh("jarvis_github_delete_file", "Delete JARVIS source file", "Deletes a file using its current blob SHA. Requires private writeKey.", { path:z.string().min(1), sha:z.string().min(20), branch:z.string().default("main"), message:z.string().min(5), writeKey:z.string().min(1) },
+    async ({path,sha,branch,message,writeKey}) => { assertWriteAccess({writeKey}); const d=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/contents/"+ghPath(path),{method:"DELETE",body:JSON.stringify({message,sha,branch})}); return {content:[{type:"text",text:ghText({deleted:true,path,commit:d.commit?.sha})}]}; });
+
+  gh("jarvis_github_create_pull_request", "Open JARVIS code review pull request", "Opens a pull request for a development branch. Requires private writeKey.", { title:z.string().min(5), body:z.string().default(""), head:z.string().min(1), base:z.string().default("main"), draft:z.boolean().default(true), writeKey:z.string().min(1) },
+    async ({title,body,head,base,draft,writeKey}) => { assertWriteAccess({writeKey}); const p=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls",{method:"POST",body:JSON.stringify({title,body,head,base,draft})}); return {content:[{type:"text",text:ghText({created:true,number:p.number,url:p.html_url,state:p.state,draft:p.draft})}]}; });
+
+  gh("jarvis_github_update_pull_request", "Update JARVIS pull request", "Updates PR title, description or state; does not merge. Requires private writeKey.", { pullNumber:z.number().int().positive(), title:z.string().optional(), body:z.string().optional(), state:z.enum(["open","closed"]).optional(), writeKey:z.string().min(1) },
+    async ({pullNumber,title,body,state,writeKey}) => { assertWriteAccess({writeKey}); const p=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/pulls/"+pullNumber,{method:"PATCH",body:JSON.stringify({title,body,state})}); return {content:[{type:"text",text:ghText({updated:true,number:p.number,title:p.title,state:p.state,url:p.html_url})}]}; });
+
+  gh("jarvis_github_create_issue", "Create JARVIS development issue", "Creates a tracked bug or improvement issue. Requires private writeKey.", { title:z.string().min(5), body:z.string().default(""), writeKey:z.string().min(1) },
+    async ({title,body,writeKey}) => { assertWriteAccess({writeKey}); const i=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/issues",{method:"POST",body:JSON.stringify({title,body})}); return {content:[{type:"text",text:ghText({created:true,number:i.number,url:i.html_url})}]}; });
+
+  gh("jarvis_github_add_issue_comment", "Comment on JARVIS issue", "Adds a progress or audit comment to an issue. Requires private writeKey.", { issueNumber:z.number().int().positive(), body:z.string().min(1).max(6000), writeKey:z.string().min(1) },
+    async ({issueNumber,body,writeKey}) => { assertWriteAccess({writeKey}); const c=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/issues/"+issueNumber+"/comments",{method:"POST",body:JSON.stringify({body})}); return {content:[{type:"text",text:ghText({created:true,id:c.id,url:c.html_url})}]}; });
+
+  gh("jarvis_github_create_release", "Create JARVIS GitHub release", "Creates a draft or published tagged release. Requires private writeKey.", { tagName:z.string().min(1), name:z.string().min(1), body:z.string().default(""), target:z.string().default("main"), draft:z.boolean().default(true), prerelease:z.boolean().default(false), writeKey:z.string().min(1) },
+    async ({tagName,name,body,target,draft,prerelease,writeKey}) => { assertWriteAccess({writeKey}); const r=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/releases",{method:"POST",body:JSON.stringify({tag_name:tagName,name,body,target_commitish:target,draft,prerelease})}); return {content:[{type:"text",text:ghText({created:true,id:r.id,tag:r.tag_name,url:r.html_url,draft:r.draft})}]}; });
+
+  gh("jarvis_github_trigger_workflow", "Run JARVIS GitHub Actions workflow", "Dispatches a workflow on a branch; dispatch acceptance does not mean build success. Requires private writeKey.", { workflowFile:z.string().min(1), branch:z.string().default("main"), writeKey:z.string().min(1) },
+    async ({workflowFile,branch,writeKey}) => { assertWriteAccess({writeKey}); await githubRequest("/repos/"+GITHUB_REPOSITORY+"/actions/workflows/"+encodeURIComponent(workflowFile)+"/dispatches",{method:"POST",body:JSON.stringify({ref:branch})}); return {content:[{type:"text",text:ghText({dispatched:true,workflowFile,branch,note:"Check workflow runs for the actual result."})}]}; });
+
+  gh("jarvis_github_apply_code_changes", "Apply reviewed JARVIS code changes", "Creates one atomic commit containing up to 20 complete file replacements on an existing development branch. Requires private writeKey. Review the diff and run tests before merging.", {
+    branch:z.string().default("feature/jarvis-update"), message:z.string().min(5),
+    files:z.array(z.object({path:z.string().min(1),content:z.string()})).min(1).max(20),
+    writeKey:z.string().min(1)
+  }, async ({branch,message,files,writeKey}) => {
+    assertWriteAccess({writeKey});
+    const ref=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/ref/heads/"+ghRef(branch));
+    const parentSha=ref.object.sha;
+    const parent=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/commits/"+parentSha);
+    const entries=await Promise.all(files.map(async f=>{
+      const b=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/blobs",{method:"POST",body:JSON.stringify({content:f.content,encoding:"utf-8"})});
+      return {path:f.path,mode:"100644",type:"blob",sha:b.sha};
+    }));
+    const tree=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/trees",{method:"POST",body:JSON.stringify({base_tree:parent.tree.sha,tree:entries})});
+    const commit=await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/commits",{method:"POST",body:JSON.stringify({message,tree:tree.sha,parents:[parentSha]})});
+    await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/refs/heads/"+ghRef(branch),{method:"PATCH",body:JSON.stringify({sha:commit.sha,force:false})});
+    return {content:[{type:"text",text:ghText({committed:true,branch,commit:commit.sha,files:files.map(f=>f.path),note:"Atomic commit created; review branch diff and run tests before merging."})}]};
+  });
 
   return server;
 }
