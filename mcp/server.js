@@ -191,6 +191,83 @@ function makeMcpServer() {
   const gh = (name, title, description, inputSchema, handler) =>
     server.registerTool(name, { title, description, inputSchema }, handler);
 
+  // Copernicus Data Space STAC integration. Public catalogue; no API key required.
+  const COPERNICUS_STAC = "https://stac.dataspace.copernicus.eu/v1";
+
+  gh("jarvis_satellite_catalog", "List Copernicus satellite collections",
+    "Lists satellite and Earth-observation collections available in the public Copernicus STAC catalogue.",
+    { limit: z.number().int().min(1).max(100).default(50) },
+    async ({ limit }) => {
+      const result = await fetchJson(COPERNICUS_STAC + "/collections?limit=" + limit, { timeout: 20000 });
+      if (!result.ok) throw new Error("Copernicus STAC returned HTTP " + result.status);
+      const collections = (result.data.collections || []).map((item) => ({
+        id: item.id, title: item.title, description: item.description
+      }));
+      return { content: [{ type: "text", text: ghText({
+        source: "Copernicus Data Space Ecosystem",
+        catalogue: COPERNICUS_STAC,
+        count: collections.length,
+        collections
+      }) }] };
+    });
+
+  gh("jarvis_satellite_search", "Search satellite imagery",
+    "Searches Copernicus STAC for Sentinel-2 optical or Sentinel-1 radar scenes by bounding box and date range. Returns scene metadata and asset links, not live video.",
+    {
+      collection: z.enum(["sentinel-2-l2a", "sentinel-1-grd"]).default("sentinel-2-l2a"),
+      bbox: z.array(z.number()).length(4).describe("West, south, east, north longitude/latitude bounding box."),
+      startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      maxCloudCover: z.number().min(0).max(100).default(30),
+      limit: z.number().int().min(1).max(20).default(5)
+    },
+    async ({ collection, bbox, startDate, endDate, maxCloudCover, limit }) => {
+      if (bbox[0] >= bbox[2] || bbox[1] >= bbox[3] || bbox[0] < -180 || bbox[2] > 180 || bbox[1] < -90 || bbox[3] > 90) {
+        throw new Error("Invalid bbox. Use [west, south, east, north] in longitude/latitude.");
+      }
+      if (startDate > endDate) throw new Error("startDate must be on or before endDate.");
+      const body = {
+        collections: [collection],
+        bbox,
+        datetime: startDate + "T00:00:00Z/" + endDate + "T23:59:59Z",
+        limit,
+        sortby: [{ field: "datetime", direction: "desc" }]
+      };
+      if (collection === "sentinel-2-l2a") {
+        body.query = { "eo:cloud_cover": { lte: maxCloudCover } };
+      }
+      const result = await fetchJson(COPERNICUS_STAC + "/search", {
+        method: "POST",
+        timeout: 30000,
+        headers: { "content-type": "application/json", "accept": "application/geo+json, application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!result.ok) throw new Error("Copernicus STAC search failed with HTTP " + result.status + ": " + JSON.stringify(result.data).slice(0, 1200));
+      const features = (result.data.features || []).map((feature) => ({
+        id: feature.id,
+        collection: feature.collection,
+        datetime: feature.properties?.datetime,
+        cloudCover: feature.properties?.["eo:cloud_cover"] ?? null,
+        platform: feature.properties?.platform ?? null,
+        bbox: feature.bbox,
+        assets: Object.fromEntries(Object.entries(feature.assets || {}).map(([key, asset]) => [key, {
+          title: asset.title ?? null,
+          type: asset.type ?? null,
+          href: asset.href
+        }]))
+      }));
+      return { content: [{ type: "text", text: ghText({
+        status: "SEARCH_COMPLETED",
+        source: "Copernicus Data Space Ecosystem STAC",
+        collection,
+        bbox,
+        dateRange: { start: startDate, end: endDate },
+        resultCount: features.length,
+        next: result.data.links?.some((link) => link.rel === "next") || false,
+        scenes: features
+      }) }] };
+    });
+
   gh("jarvis_github_repo_info", "JARVIS repository information", "Reads metadata for the configured JARVIS GitHub repository.", {},
     async () => { const d = await githubRequest("/repos/" + GITHUB_REPOSITORY); return { content: [{ type: "text", text: ghText({ name:d.full_name, private:d.private, defaultBranch:d.default_branch, url:d.html_url, updatedAt:d.updated_at, permissions:d.permissions }) }] }; });
 
