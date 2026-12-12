@@ -191,9 +191,6 @@ function makeMcpServer() {
   const gh = (name, title, description, inputSchema, handler) =>
     server.registerTool(name, { title, description, inputSchema }, handler);
 
-  // Copernicus Data Space STAC integration. Public catalogue; no API key required.
-  const COPERNICUS_STAC = "https://stac.dataspace.copernicus.eu/v1";
-
   gh("jarvis_satellite_catalog", "List Copernicus satellite collections",
     "Lists satellite and Earth-observation collections available in the public Copernicus STAC catalogue.",
     { limit: z.number().int().min(1).max(100).default(50) },
