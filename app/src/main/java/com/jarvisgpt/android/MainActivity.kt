@@ -4,6 +4,10 @@ import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
@@ -21,10 +25,13 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.jarvisgpt.android.voice.JarvisVoiceService
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var status: TextView
     private lateinit var orb: JarvisOrbView
     private var listening = false
+    private lateinit var sensorManager: SensorManager
+    private var motionEnabled = false
+    private var motionStatus: TextView? = null
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) requestCamera() else showStatus("Permissão do microfone recusada.")
@@ -39,6 +46,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(5, 12, 22)
         window.navigationBarColor = android.graphics.Color.rgb(5, 12, 22)
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         dashboard()
     }
 
@@ -80,6 +88,33 @@ class MainActivity : AppCompatActivity() {
             full().apply { topMargin = dp(5) })
         page.addView(button("CONSULTAR TEMPO DE MAPUTO", false) { showWeather() },
             full().apply { topMargin = dp(9) })
+
+        page.addView(section("PERCEÇÃO DO AMBIENTE"))
+        page.addView(button("ABRIR VISÃO INTELIGENTE", true) {
+            startActivity(Intent(this, EarthVisionActivity::class.java))
+        }, full())
+        page.addView(button("ATIVAR SENSORES DE MOVIMENTO", false) {
+            motionEnabled = !motionEnabled
+            if (motionEnabled) {
+                val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                val gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+                if (accelerometer == null && gyroscope == null) {
+                    motionEnabled = false
+                    motionStatus?.text = "Este dispositivo não disponibiliza sensores de movimento."
+                } else {
+                    accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+                    gyroscope?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL) }
+                    motionStatus?.text = "Sensores ativos enquanto esta página está aberta."
+                }
+            } else {
+                sensorManager.unregisterListener(this)
+                motionStatus?.text = "Sensores de movimento desligados."
+            }
+        }, full().apply { topMargin = dp(8) })
+        motionStatus = text("Sensores desligados.", 12f, 0xFF8FA8B9.toInt(), false).apply {
+            setPadding(0, dp(8), 0, 0)
+        }
+        page.addView(motionStatus)
 
         page.addView(section("CENTRO DE CONTROLO"))
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -188,6 +223,37 @@ class MainActivity : AppCompatActivity() {
                             .show()
                     }
                 )
+            }
+        }
+    }
+
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!motionEnabled) return
+        val values = event.values
+        val label = when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> "Acelerómetro"
+            Sensor.TYPE_GYROSCOPE -> "Giroscópio"
+            else -> "Sensor"
+        }
+        motionStatus?.text = "$label ativo  •  X ${"%.1f".format(values[0])}  Y ${"%.1f".format(values[1])}  Z ${"%.1f".format(values[2])}"
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onPause() {
+        sensorManager.unregisterListener(this)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (motionEnabled) {
+            sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+            sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
             }
         }
     }
