@@ -70,17 +70,20 @@ object SatelliteRepository {
                         val item = features.optJSONObject(i) ?: continue
                         val props = item.optJSONObject("properties") ?: JSONObject()
                         val assets = item.optJSONObject("assets") ?: JSONObject()
+                        // Only expose lightweight preview assets. Never label a full-resolution
+                        // scientific data file as a thumbnail; those files can be very large.
                         var thumbnail: String? = null
                         val keys = assets.keys()
                         while (keys.hasNext()) {
                             val key = keys.next()
+                            if (!key.contains("thumbnail", true) && !key.contains("preview", true) &&
+                                !key.contains("overview", true)) continue
                             val asset = assets.optJSONObject(key) ?: continue
-                            val href = asset.optString("href").takeIf { it.startsWith("http") }
-                            if (key.contains("thumbnail", true) || key.contains("preview", true)) {
+                            val href = asset.optString("href").takeIf { it.startsWith("https://") }
+                            if (href != null) {
                                 thumbnail = href
                                 break
                             }
-                            if (thumbnail == null && href != null) thumbnail = href
                         }
                         scenes += Scene(
                             id = item.optString("id", "Cena ${i + 1}"),
@@ -91,7 +94,7 @@ object SatelliteRepository {
                         )
                     }
                 }
-                onResult(Result.success(scenes))
+                onResult(Result.success(scenes.sortedByDescending { it.dateTime }))
             } catch (error: Exception) {
                 onResult(Result.failure(error))
             }
