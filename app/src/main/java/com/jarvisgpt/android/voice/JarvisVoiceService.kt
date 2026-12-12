@@ -46,6 +46,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
     @Volatile private var ttsReady = false
+    private var pendingSpeech: String? = null
     private var tts: TextToSpeech? = null
     private var model: Model? = null
     private var recorder: AudioRecord? = null
@@ -70,7 +71,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                     if (!running) return@execute
                     model = Model(directory.absolutePath)
                     updateNotification("Ativo — diz «Jarvis»")
-                    beginWakeListening()
+                    speak("JARVIS pronto. Estou a ouvir.")
                 } catch (error: Exception) {
                     val detail = error.message?.take(100) ?: error.javaClass.simpleName
                     updateNotification("Falha ao preparar voz: $detail")
@@ -84,59 +85,85 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
             ttsReady = false
-            updateNotification("Motor de voz não iniciou (código $status)")
+            updateNotification("Motor TTS falhou ao iniciar ($status). Verifica a Síntese de voz do Android.")
             return
         }
-        if (status == TextToSpeech.SUCCESS) {
-            val engine = tts
-            if (engine == null) {
-                updateNotification("Motor de voz indisponível")
-                return
+
+        val engine = tts
+        if (engine == null) {
+            ttsReady = false
+            updateNotification("Motor de voz indisponível")
+            return
+        }
+
+        // Select only a language that the installed Android TTS engine confirms it can speak.
+        val language = listOf(
+            Locale.forLanguageTag("pt-PT"),
+            Locale.forLanguageTag("pt-BR"),
+            Locale.getDefault()
+        ).distinct().firstOrNull { candidate ->
+            engine.setLanguage(candidate) >= TextToSpeech.LANG_AVAILABLE
+        }
+
+        if (language == null) {
+            ttsReady = false
+            updateNotification("Sem voz instalada compatível. Instala dados de voz portuguesa nas definições Android.")
+            return
+        }
+
+        try {
+            engine.setSpeechRate(0.92f)
+            engine.setPitch(1.0f)
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        } catch (error: Exception) {
+            ttsReady = false
+            updateNotification("Não foi possível configurar o áudio: ${error.message?.take(55)}")
+            return
+        }
+
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                main.post { updateNotification("JARVIS A FALAR…") }
             }
-            // Try Portuguese variants first; some Android installations do not
-            // have pt-PT voice data installed even though TTS itself exists.
-            val ptStatus = engine.setLanguage(Locale.forLanguageTag("pt-PT"))
-            val selectedStatus = if (ptStatus == TextToSpeech.LANG_MISSING_DATA ||
-                ptStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.forLanguageTag("pt-BR"))
-            } else ptStatus
-            if (selectedStatus == TextToSpeech.LANG_MISSING_DATA ||
-                selectedStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.language = Locale.getDefault()
+
+            override fun onDone(utteranceId: String?) {
+                main.post {
+                    if (running) {
+                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                    }
+                }
             }
-            engine.setSpeechRate(0.95f)
-            engine.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build())
-            ttsReady = true
-            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) {
-                    main.post {
-                        if (running) {
-                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                        }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                main.post {
+                    updateNotification("Falha na reprodução. Verifica o volume e o motor de voz.")
+                    if (running) {
+                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
                     }
                 }
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) {
-                    main.post {
-                        updateNotification("Falha ao reproduzir voz; a escuta continua")
-                        if (running) {
-                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                        }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                main.post {
+                    updateNotification("Erro de áudio TTS ($errorCode). Verifica o volume e o motor de voz.")
+                    if (running) {
+                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
                     }
                 }
-                override fun onError(utteranceId: String?, errorCode: Int) {
-                    main.post {
-                        updateNotification("Falha no áudio TTS ($errorCode)")
-                        if (running) {
-                            if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                        }
-                    }
-                }
-            })
+            }
+        })
+
+        ttsReady = true
+        updateNotification("Voz portuguesa pronta (${language.displayName})")
+        pendingSpeech?.let { message ->
+            pendingSpeech = null
+            speak(message)
         }
     }
 
@@ -256,6 +283,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             if (command.isBlank()) {
                 nextMode = MODE_WAKE
                 speak("Não percebi. Diz Jarvis novamente.")
+            } else if (handleIntegratedApiCommand(command)) {
+                return@execute
             } else {
                 val localResponse = router.executeVoiceCommand(command)
                 val response = if (localResponse.startsWith("Ainda não reconheço")) {
@@ -270,6 +299,64 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+
+
+    /**
+     * Lets the hands-free assistant query the two APIs already integrated in the Android app.
+     * No request is routed through the separate MCP server.
+     */
+    private fun handleIntegratedApiCommand(rawCommand: String): Boolean {
+        val command = rawCommand.lowercase(Locale.ROOT)
+
+        if (command.contains("satélite") || command.contains("satelite") ||
+            command.contains("copernicus") || command.contains("imagem da terra")) {
+            nextMode = MODE_WAKE
+            updateNotification("A pesquisar imagens Sentinel-2 de Maputo…")
+            SatelliteRepository.searchMaputo { result ->
+                val response = result.fold(
+                    onSuccess = { scenes ->
+                        if (scenes.isEmpty()) {
+                            "Não encontrei imagens Sentinel-2 de Maputo nos últimos 30 dias com o limite de nuvens definido."
+                        } else {
+                            val latest = scenes.first()
+                            "Encontrei ${scenes.size} imagens de satélite. A primeira cena é de ${latest.dateTime}. " +
+                                "Cobertura de nuvens: ${latest.cloudCover}. Satélite: ${latest.platform}."
+                        }
+                    },
+                    onFailure = { error ->
+                        "Não consegui consultar o Copernicus. ${error.message?.take(120) ?: "Verifica a Internet."}"
+                    }
+                )
+                JarvisHistory.add(applicationContext, rawCommand, response)
+                speak(response)
+            }
+            return true
+        }
+
+        if (command.contains("meteorologia") || command.contains("previsão") ||
+            command.contains("previsao") || command.contains("tempo em maputo") ||
+            command == "tempo" || command.contains("que tempo faz")) {
+            nextMode = MODE_WAKE
+            updateNotification("A consultar Open-Meteo para Maputo…")
+            WeatherRepository.fetchMaputo { result ->
+                val response = result.fold(
+                    onSuccess = { weather ->
+                        "Em Maputo, agora: ${weather.condition}, ${weather.temperature}. " +
+                            "Sensação térmica de ${weather.apparentTemperature}, humidade ${weather.humidity}, " +
+                            "vento a ${weather.wind}. Probabilidade máxima de chuva hoje: ${weather.rainChance}."
+                    },
+                    onFailure = { error ->
+                        "Não consegui consultar a meteorologia. ${error.message?.take(120) ?: "Verifica a Internet."}"
+                    }
+                )
+                JarvisHistory.add(applicationContext, rawCommand, response)
+                speak(response)
+            }
+            return true
+        }
+
+        return false
+    }
 
     /** True only when Android confirms a validated Internet connection. */
     private fun hasValidatedInternet(): Boolean {
@@ -345,17 +432,21 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private fun speak(text: String) {
         main.post {
             updateNotification(text)
-            if (ttsReady) {
-                val result = try {
-                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis-${System.nanoTime()}")
-                        ?: TextToSpeech.ERROR
-                } catch (_: Exception) { TextToSpeech.ERROR }
-                if (result == TextToSpeech.ERROR) {
-                    updateNotification("Motor de voz recusou a reprodução")
-                    if (running && ttsReady) main.postDelayed({ if (running) speak(text) }, 2500)
-                }
-            } else if (running) {
-                main.postDelayed({ if (running) speak(text) }, 500)
+            if (!ttsReady) {
+                pendingSpeech = text
+                return@post
+            }
+
+            val parameters = android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            val result = try {
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, parameters, "jarvis-${System.nanoTime()}")
+                    ?: TextToSpeech.ERROR
+            } catch (_: Exception) { TextToSpeech.ERROR }
+
+            if (result == TextToSpeech.ERROR) {
+                updateNotification("Motor de voz recusou o áudio. Verifica a Síntese de voz do Android.")
             }
         }
     }
