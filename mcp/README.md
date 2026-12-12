@@ -31,6 +31,28 @@ The MCP client must send `Authorization: Bearer YOUR_JARVIS_MCP_API_KEY`. Do not
 - `jarvis_get_last_diagnostic` — reads the latest phone report.
 - `jarvis_list_diagnostic_checks` — lists checks and their current integration requirements.
 
+## Copernicus satellite data tools
+
+The public Copernicus Data Space STAC catalogue is integrated server-side. It requires no API key for catalogue search:
+
+- Base URL: `https://stac.dataspace.copernicus.eu/v1`
+- `jarvis_satellite_catalog` — lists available Copernicus collections.
+- `jarvis_satellite_search` — searches Sentinel-2 L2A optical scenes or Sentinel-1 GRD radar scenes by bounding box and date range. Sentinel-2 searches can filter by maximum cloud cover.
+
+Example search input for the Maputo area (approximate bounding box):
+```json
+{
+  "collection": "sentinel-2-l2a",
+  "bbox": [32.45, -26.1, 32.8, -25.7],
+  "startDate": "2026-11-01",
+  "endDate": "2026-12-12",
+  "maxCloudCover": 30,
+  "limit": 5
+}
+```
+
+The search returns scene metadata and asset URLs. It does not provide live video, and the Android app does not yet render satellite imagery directly; that requires a separate Android screen/flow.
+
 ## Android bridge API
 
 All device endpoints require the same Bearer key.
