@@ -78,6 +78,8 @@ class MainActivity : AppCompatActivity() {
         page.addView(section("INTELIGÊNCIA DE SATÉLITES"))
         page.addView(button("PESQUISAR IMAGENS DE MAPUTO", true) { showSatelliteSearch() },
             full().apply { topMargin = dp(5) })
+        page.addView(button("CONSULTAR TEMPO DE MAPUTO", false) { showWeather() },
+            full().apply { topMargin = dp(9) })
 
         page.addView(section("CENTRO DE CONTROLO"))
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -146,6 +148,42 @@ class MainActivity : AppCompatActivity() {
                         AlertDialog.Builder(this)
                             .setTitle("Copernicus indisponível")
                             .setMessage(error.message ?: "Não foi possível consultar o catálogo. Verifica a ligação à internet.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                )
+            }
+        }
+    }
+
+    private fun showWeather() {
+        showStatus("A CONSULTAR METEOROLOGIA…")
+        WeatherRepository.fetchMaputo { result ->
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { weather ->
+                        showStatus("OPEN-METEO: PREVISÃO RECEBIDA")
+                        val message = "Agora em Maputo: ${weather.condition}\n\n" +
+                            "Temperatura: ${weather.temperature}\n" +
+                            "Sensação térmica: ${weather.apparentTemperature}\n" +
+                            "Humidade: ${weather.humidity}\n" +
+                            "Vento: ${weather.wind}\n\n" +
+                            "Hoje — máxima: ${weather.todayMax} | mínima: ${weather.todayMin}\n" +
+                            "Probabilidade máxima de chuva: ${weather.rainChance}\n" +
+                            "Nascer do sol: ${weather.sunrise}\n" +
+                            "Pôr do sol: ${weather.sunset}\n\n" +
+                            "Fuso horário: ${weather.timezone}\nFonte: Open-Meteo"
+                        AlertDialog.Builder(this)
+                            .setTitle("JARVIS — Meteorologia de Maputo")
+                            .setMessage(message)
+                            .setPositiveButton("Fechar", null)
+                            .show()
+                    },
+                    onFailure = { error ->
+                        showStatus("FALHA NA CONSULTA METEOROLÓGICA")
+                        AlertDialog.Builder(this)
+                            .setTitle("Open-Meteo indisponível")
+                            .setMessage(error.message ?: "Não foi possível consultar a previsão. Verifica a ligação à internet.")
                             .setPositiveButton("OK", null)
                             .show()
                     }
