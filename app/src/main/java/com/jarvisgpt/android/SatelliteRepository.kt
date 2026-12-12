@@ -47,16 +47,19 @@ object SatelliteRepository {
                     setRequestProperty("Accept", "application/geo+json, application/json")
                 }
 
-                val responseText = try {
+                val responseCode: Int
+                val responseText: String
+                try {
                     connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                    val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-                    stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    responseCode = connection.responseCode
+                    val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
+                    responseText = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
                 } finally {
                     connection.disconnect()
                 }
 
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("Copernicus respondeu HTTP ${connection.responseCode}: ${responseText.take(300)}")
+                if (responseCode !in 200..299) {
+                    throw IllegalStateException("Copernicus respondeu HTTP $responseCode: ${responseText.take(300)}")
                 }
 
                 val json = JSONObject(responseText)
