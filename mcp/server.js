@@ -216,8 +216,8 @@ function makeMcpServer() {
     {
       collection: z.enum(["sentinel-2-l2a", "sentinel-1-grd"]).default("sentinel-2-l2a"),
       bbox: z.array(z.number()).length(4).describe("West, south, east, north longitude/latitude bounding box."),
-      startDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-      endDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       maxCloudCover: z.number().min(0).max(100).default(30),
       limit: z.number().int().min(1).max(20).default(5)
     },
