@@ -75,6 +75,10 @@ class MainActivity : AppCompatActivity() {
         torch.addView(button("Ligar lanterna", false) { runTorch(true) }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
         torch.addView(button("Desligar lanterna", false) { runTorch(false) }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
         page.addView(torch)
+        page.addView(section("INTELIGÊNCIA DE SATÉLITES"))
+        page.addView(button("PESQUISAR IMAGENS DE MAPUTO", true) { showSatelliteSearch() },
+            full().apply { topMargin = dp(5) })
+
         page.addView(section("CENTRO DE CONTROLO"))
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(button("Histórico", false) { showHistory() }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
@@ -116,6 +120,40 @@ class MainActivity : AppCompatActivity() {
         val result = DeviceCommandRouter(this).executeVoiceCommand(if (on) "Jarvis ligar lanterna" else "Jarvis desligar lanterna")
         showStatus(result.uppercase())
     }
+    private fun showSatelliteSearch() {
+        showStatus("A PESQUISAR NO COPERNICUS…")
+        SatelliteRepository.searchMaputo { result ->
+            runOnUiThread {
+                result.fold(
+                    onSuccess = { scenes ->
+                        showStatus("COPERNICUS: ${scenes.size} CENAS ENCONTRADAS")
+                        val message = if (scenes.isEmpty()) {
+                            "Não foram encontradas imagens Sentinel-2 para Maputo nos últimos 30 dias com até 40% de nuvens. Tenta novamente mais tarde ou alarga o período."
+                        } else {
+                            scenes.joinToString("\n\n") { scene ->
+                                "Cena: ${scene.id}\nData: ${scene.dateTime}\nNuvens: ${scene.cloudCover}\nSatélite: ${scene.platform}" +
+                                    (scene.thumbnail?.let { "\nRecurso: $it" } ?: "")
+                            }
+                        }
+                        AlertDialog.Builder(this)
+                            .setTitle("JARVIS — Imagens Sentinel-2")
+                            .setMessage(message)
+                            .setPositiveButton("Fechar", null)
+                            .show()
+                    },
+                    onFailure = { error ->
+                        showStatus("FALHA NA PESQUISA DE SATÉLITES")
+                        AlertDialog.Builder(this)
+                            .setTitle("Copernicus indisponível")
+                            .setMessage(error.message ?: "Não foi possível consultar o catálogo. Verifica a ligação à internet.")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                )
+            }
+        }
+    }
+
     private fun showHistory() {
         val content = TextView(this).apply {
             text = JarvisHistory.format(this@MainActivity)
