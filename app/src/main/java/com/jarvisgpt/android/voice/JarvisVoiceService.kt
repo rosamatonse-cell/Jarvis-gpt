@@ -22,6 +22,8 @@ import com.jarvisgpt.android.DeviceCommandRouter
 import com.jarvisgpt.android.JarvisHistory
 import com.jarvisgpt.android.MainActivity
 import com.jarvisgpt.android.R
+import com.jarvisgpt.android.SatelliteRepository
+import com.jarvisgpt.android.WeatherRepository
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
