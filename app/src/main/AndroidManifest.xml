@@ -33,6 +33,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".EarthVisionActivity"
+            android:exported="false" />
+
         <service
             android:name=".voice.JarvisVoiceService"
             android:exported="false"
