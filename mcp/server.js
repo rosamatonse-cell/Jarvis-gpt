@@ -82,6 +82,85 @@ async function githubRequest(path, options = {}) {
 function ghText(value) { return JSON.stringify(value, null, 2); }
 function ghRef(branch) { return branch.split("/").map(encodeURIComponent).join("/"); }
 
+
+
+// Four-provider AI council. API credentials and the council access key stay on Render.
+const COUNCIL_ACCESS_KEY = process.env.JARVIS_COUNCIL_ACCESS_KEY || "";
+const COUNCIL_PROVIDERS = [
+  { id: "chatgpt", label: "ChatGPT", key: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL || "gpt-4.1-mini" },
+  { id: "claude", label: "Claude", key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5" },
+  { id: "mistral", label: "Mistral", key: process.env.MISTRAL_API_KEY, model: process.env.MISTRAL_MODEL || "mistral-small-latest" },
+  { id: "grok", label: "Grok", key: process.env.XAI_API_KEY, model: process.env.XAI_MODEL || "grok-3-mini" }
+];
+function assertCouncilAccess(input) {
+  if (!COUNCIL_ACCESS_KEY) throw new Error("Conselho ainda não configurado: falta JARVIS_COUNCIL_ACCESS_KEY no Render.");
+  if (input.accessKey !== COUNCIL_ACCESS_KEY) throw new Error("Acesso ao Conselho negado: accessKey inválida.");
+  const missing = COUNCIL_PROVIDERS.filter(p => !p.key).map(p => p.id);
+  if (missing.length) throw new Error("Faltam chaves API no Render para: " + missing.join(", ") + ". Nenhuma discussão foi iniciada.");
+}
+async function councilFetch(url, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const raw = await response.text();
+    let data;
+    try { data = raw ? JSON.parse(raw) : {}; } catch { data = { raw: raw.slice(0, 1500) }; }
+    if (!response.ok) throw new Error("HTTP " + response.status + ": " + (data.error?.message || data.message || raw.slice(0, 500)));
+    return data;
+  } finally { clearTimeout(timer); }
+}
+async function callCouncilProvider(provider, messages) {
+  if (provider.id === "claude") {
+    const data = await councilFetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": provider.key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: provider.model, max_tokens: 1800, messages: messages.filter(m => m.role !== "system"), system: messages.find(m => m.role === "system")?.content || "" })
+    });
+    return (data.content || []).filter(x => x.type === "text").map(x => x.text).join("\n");
+  }
+  const endpoint = provider.id === "chatgpt" ? "https://api.openai.com/v1/chat/completions"
+    : provider.id === "mistral" ? "https://api.mistral.ai/v1/chat/completions"
+    : "https://api.x.ai/v1/chat/completions";
+  const data = await councilFetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + provider.key },
+    body: JSON.stringify({ model: provider.model, messages, temperature: 0.2, max_tokens: 1800 })
+  });
+  return data.choices?.[0]?.message?.content || JSON.stringify(data).slice(0, 5000);
+}
+async function loadCouncilRepositoryContext(branch, requestedPaths) {
+  const prefix = "/repos/" + GITHUB_REPOSITORY;
+  let paths = requestedPaths;
+  if (!paths.length) {
+    const tree = await githubRequest(prefix + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1");
+    const candidates = (tree.tree || []).filter(item => item.type === "blob" &&
+      /\.(kt|kts|java|xml|js|mjs|json|md|yml|yaml|gradle)$/i.test(item.path) &&
+      !/(^|\/)(\.env|local\.properties|secrets?|credentials?|keystore|signing)(\/|\.|$)/i.test(item.path) &&
+      !/gradle\.properties$/i.test(item.path));
+    const priority = p => p === "README.md" ? 0 : p === "mcp/server.js" ? 1 :
+      /app\/src\/main\/.*\.(kt|java|xml)$/i.test(p) ? 2 : /build\.gradle\.kts$/.test(p) ? 3 : 4;
+    paths = candidates.sort((a,b) => priority(a.path)-priority(b.path)).map(x => x.path);
+  }
+  if (paths.length > 40) throw new Error("Limite de 40 ficheiros de código/documentação por debate.");
+  const files = [];
+  let totalChars = 0;
+  for (const path of paths) {
+    if (/(^|\/)(\.env|local\.properties|secrets?|credentials?|keystore|signing)(\/|\.|$)/i.test(path) || /gradle\.properties$/i.test(path)) {
+      throw new Error("Ficheiro sensível bloqueado no contexto do conselho: " + path);
+    }
+    const d = await githubRequest(prefix + "/contents/" + ghPath(path) + "?ref=" + encodeURIComponent(branch));
+    if (Array.isArray(d) || d.type !== "file") throw new Error("Não é um ficheiro: " + path);
+    const content = d.encoding === "base64" ? Buffer.from(d.content, "base64").toString("utf8") : d.content;
+    const clipped = content.slice(0, 50000);
+    totalChars += clipped.length;
+    if (totalChars > 220000) throw new Error("Contexto do repositório excede 220 mil caracteres. Divide a tarefa por módulos.");
+    files.push({ path, sha: d.sha, content: clipped, truncated: clipped.length < content.length });
+  }
+  if (!files.length) throw new Error("Não foram encontrados ficheiros de código para partilhar.");
+  return files;
+}
+
 function makeMcpServer() {
   const server = new McpServer({ name: "jarvis-gpt", version: "1.0.0" });
 
@@ -352,6 +431,75 @@ function makeMcpServer() {
     await githubRequest("/repos/"+GITHUB_REPOSITORY+"/git/refs/heads/"+ghRef(branch),{method:"PATCH",body:JSON.stringify({sha:commit.sha,force:false})});
     return {content:[{type:"text",text:ghText({committed:true,branch,commit:commit.sha,files:files.map(f=>f.path),note:"Atomic commit created; review branch diff and run tests before merging."})}]};
   });
+
+
+  gh("jarvis_ai_council_debate", "Run the JARVIS four-AI council",
+    "All four configured models receive the same task and the same GitHub source snapshot. They answer independently, then review one another's proposals, and ChatGPT produces a final synthesis. This tool never writes to GitHub. API keys remain on Render; use the private council access key.",
+    {
+      task: z.string().min(10).max(5000),
+      branch: z.string().min(1).max(100).default("main"),
+      paths: z.array(z.string().min(1).max(300)).max(8).default([]),
+      accessKey: z.string().min(1)
+    },
+    async ({ task, branch, paths, accessKey }) => {
+      assertCouncilAccess({ accessKey });
+      const started = Date.now();
+      const files = await loadCouncilRepositoryContext(branch, paths);
+      const sourceSnapshot = files.map(f => "### FILE: " + f.path + " (blob " + f.sha + ")" + (f.truncated ? " [TRUNCATED]" : "") + "\n" + f.content).join("\n\n");
+      const system = "És membro de um conselho de engenharia de software. Trabalha no mesmo repositório JARVIS que os outros especialistas. Sê concreto: cita caminhos e funções existentes, separa factos de hipóteses, identifica riscos, testes necessários e não inventes testes executados. Nunca peças nem exponhas segredos.";
+      const shared = "REPOSITÓRIO: " + GITHUB_REPOSITORY + "\nBRANCH/SNAPSHOT: " + branch + "\nTAREFA COMUM:\n" + task + "\n\nCÓDIGO PARTILHADO COM TODAS AS IAs:\n" + sourceSnapshot;
+      const firstRound = await Promise.all(COUNCIL_PROVIDERS.map(async provider => {
+        try {
+          const answer = await callCouncilProvider(provider, [
+            { role: "system", content: system },
+            { role: "user", content: shared + "\n\nRONDA 1: analisa independentemente e propõe a melhor solução. Ainda não alteres o repositório." }
+          ]);
+          return { id: provider.id, name: provider.label, model: provider.model, status: "OK", answer: answer.slice(0, 7000) };
+        } catch (error) {
+          return { id: provider.id, name: provider.label, model: provider.model, status: "FALHOU", error: error.message };
+        }
+      }));
+      const successful = firstRound.filter(x => x.status === "OK");
+      if (successful.length < 2) {
+        return { content: [{ type: "text", text: ghText({ status: "COUNCIL_INCOMPLETE", successful: successful.length, required: 2, firstRound, note: "Não houve respostas suficientes para um debate entre IAs. Nenhuma alteração foi feita no GitHub." }) }] };
+      }
+      const debate = successful.map(x => "### " + x.name + " (" + x.model + ")\n" + x.answer).join("\n\n");
+      const reviewMessages = [
+        { role: "system", content: system + " Nesta ronda, deves ler as propostas dos outros membros e apontar concordâncias, erros, contradições e a melhor síntese. Não concordes por cortesia." },
+        { role: "user", content: shared + "\n\nPROPOSTAS DA PRIMEIRA RONDA:\n" + debate + "\n\nRONDA 2: faz revisão cruzada das propostas acima. Indica o que manter, rejeitar ou verificar." }
+      ];
+      const secondRound = await Promise.all(successful.map(async provider => {
+        try {
+          const answer = await callCouncilProvider(provider, reviewMessages);
+          return { id: provider.id, name: provider.label, model: provider.model, status: "OK", review: answer.slice(0, 5000) };
+        } catch (error) {
+          return { id: provider.id, name: provider.label, model: provider.model, status: "FALHOU", error: error.message };
+        }
+      }));
+      const reviewText = secondRound.filter(x => x.status === "OK").map(x => "### " + x.name + "\n" + x.review).join("\n\n");
+      let finalDecision;
+      try {
+        finalDecision = await callCouncilProvider(COUNCIL_PROVIDERS[0], [
+          { role: "system", content: "És o presidente do Conselho JARVIS. Não escondas discordâncias. Produz decisão técnica baseada apenas no código e argumentos fornecidos. Distingue decisão, pontos não resolvidos e testes pendentes. Não afirmes que código foi alterado." },
+          { role: "user", content: shared + "\n\nPROPOSTAS INICIAIS:\n" + debate + "\n\nREVISÕES CRUZADAS:\n" + reviewText + "\n\nDECISÃO FINAL: apresenta recomendação, consenso, divergências, riscos, ficheiros a alterar e plano de testes. Não escrevas código final nem alteres GitHub nesta fase." }
+        ]);
+      } catch (error) {
+        finalDecision = "Síntese automática do presidente falhou: " + error.message + "\nConsultar as respostas e revisões individuais acima.";
+      }
+      return { content: [{ type: "text", text: ghText({
+        status: "DEBATE_CONCLUÍDO",
+        repository: GITHUB_REPOSITORY,
+        branch,
+        sourceFiles: files.map(f => ({ path: f.path, sha: f.sha, truncated: f.truncated })),
+        participating: successful.map(x => x.name),
+        firstRound,
+        crossReviews: secondRound,
+        finalDecision,
+        elapsedMs: Date.now() - started,
+        githubChangesMade: false,
+        nextStep: "Rever a decisão e, só depois, preparar uma alteração numa branch e executar testes."
+      }) }] };
+    });
 
   return server;
 }
