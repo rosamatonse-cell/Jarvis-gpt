@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) requestCamera() else showStatus("Permissão do microfone recusada.")
+        if (ok) startVoice() else showStatus("Permissão do microfone recusada.")
     }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         startVoice()
@@ -143,11 +143,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun activateVoice() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
-        else requestCamera()
-    }
-    private fun requestCamera() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
-            cameraPermission.launch(Manifest.permission.CAMERA)
         else startVoice()
     }
     private fun startVoice() {
@@ -253,11 +248,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-
-    override fun onPause() {
-        sensorManager.unregisterListener(this)
-        super.onPause()
-    }
 
     override fun onResume() {
         super.onResume()
