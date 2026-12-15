@@ -48,6 +48,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
     @Volatile private var ttsReady = false
+    @Volatile private var wakeListening = false
     private var pendingSpeech: String? = null
     private var tts: TextToSpeech? = null
     private var model: Model? = null
@@ -212,7 +213,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun beginWakeListening() {
-        if (!running || model == null) return
+        if (!running || model == null || wakeListening) return
+        wakeListening = true
         worker.execute {
             var wakeRecognizer: Recognizer? = null
             try {
@@ -245,6 +247,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             } finally {
                 try { wakeRecognizer?.close() } catch (_: Exception) {}
                 releaseRecorder()
+                wakeListening = false
             }
         }
     }
