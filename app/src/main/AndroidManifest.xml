@@ -37,6 +37,10 @@
             android:name=".EarthVisionActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".GeoapifyMapActivity"
+            android:exported="false" />
+
         <service
             android:name=".voice.JarvisVoiceService"
             android:exported="false"
