@@ -51,6 +51,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     @Volatile private var wakeListening = false
     private var pendingSpeech: String? = null
     private var tts: TextToSpeech? = null
+    @Volatile private var usingHayaiTts = false
+    @Volatile private var attemptedSystemTtsFallback = false
     private var model: Model? = null
     private var recorder: AudioRecord? = null
     private var nextMode = MODE_WAKE
@@ -61,7 +63,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         createNotification()
-        tts = TextToSpeech(this, this)
+        initializeTtsEngine()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,8 +88,33 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         return START_STICKY
     }
 
+    /** Prefer HayaiTTS when its Android TTS service is installed; otherwise use the phone's default engine. */
+    private fun initializeTtsEngine() {
+        val hayaiIntent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            .setPackage(HAYAI_TTS_PACKAGE)
+        val hayaiInstalled = try {
+            packageManager.queryIntentServices(hayaiIntent, 0).isNotEmpty()
+        } catch (_: Exception) { false }
+        usingHayaiTts = hayaiInstalled
+        tts = if (hayaiInstalled) TextToSpeech(this, this, HAYAI_TTS_PACKAGE) else TextToSpeech(this, this)
+        updateNotification(if (hayaiInstalled) "Motor HayaiTTS encontrado — a preparar voz" else "A preparar motor de voz Android…")
+    }
+
+    /** A missing Portuguese voice in Hayai must not silence the assistant: retry the stock Android engine once. */
+    private fun fallbackToSystemTts(reason: String): Boolean {
+        if (!usingHayaiTts || attemptedSystemTtsFallback) return false
+        attemptedSystemTtsFallback = true
+        usingHayaiTts = false
+        ttsReady = false
+        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+        updateNotification("$reason — a tentar motor de voz do Android")
+        tts = TextToSpeech(this, this)
+        return true
+    }
+
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
+            if (fallbackToSystemTts("HayaiTTS não iniciou")) return
             ttsReady = false
             updateNotification("TTS indisponível — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
@@ -112,6 +139,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
 
         if (language == null) {
+            if (fallbackToSystemTts("HayaiTTS não tem voz portuguesa instalada")) return
             ttsReady = false
             updateNotification("Sem voz portuguesa instalada — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
@@ -518,6 +546,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_STATUS = "com.jarvisgpt.android.VOICE_STATUS"
         const val EXTRA_STATUS = "status"
         private const val CHANNEL = "jarvis_voice"
+        private const val HAYAI_TTS_PACKAGE = "dev.ahmedmohamed.hayaitts"
         private const val NOTIFICATION_ID = 701
         private const val MODE_WAKE = 0
         private const val MODE_COMMAND = 1
