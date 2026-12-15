@@ -89,6 +89,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         page.addView(button("CONSULTAR TEMPO DE MAPUTO", false) { showWeather() },
             full().apply { topMargin = dp(9) })
 
+        page.addView(section("MAPA E LOCALIZAÇÃO"))
+        page.addView(button("ABRIR MAPA DE MAPUTO", true) {
+            startActivity(Intent(this, GeoapifyMapActivity::class.java))
+        }, full().apply { topMargin = dp(5) })
+
         page.addView(section("PERCEÇÃO DO AMBIENTE"))
         page.addView(button("ABRIR VISÃO INTELIGENTE", true) {
             startActivity(Intent(this, EarthVisionActivity::class.java))
