@@ -140,9 +140,9 @@ async function loadCouncilRepositoryContext(branch, requestedPaths) {
       !/gradle\.properties$/i.test(item.path));
     const priority = p => p === "README.md" ? 0 : p === "mcp/server.js" ? 1 :
       /app\/src\/main\/.*\.(kt|java|xml)$/i.test(p) ? 2 : /build\.gradle\.kts$/.test(p) ? 3 : 4;
-    paths = candidates.sort((a,b) => priority(a.path)-priority(b.path)).slice(0, 8).map(x => x.path);
+    paths = candidates.sort((a,b) => priority(a.path)-priority(b.path)).map(x => x.path);
   }
-  if (paths.length > 8) throw new Error("Limite de 8 ficheiros por debate.");
+  if (paths.length > 40) throw new Error("Limite de 40 ficheiros de código/documentação por debate.");
   const files = [];
   let totalChars = 0;
   for (const path of paths) {
@@ -152,9 +152,9 @@ async function loadCouncilRepositoryContext(branch, requestedPaths) {
     const d = await githubRequest(prefix + "/contents/" + ghPath(path) + "?ref=" + encodeURIComponent(branch));
     if (Array.isArray(d) || d.type !== "file") throw new Error("Não é um ficheiro: " + path);
     const content = d.encoding === "base64" ? Buffer.from(d.content, "base64").toString("utf8") : d.content;
-    const clipped = content.slice(0, 18000);
+    const clipped = content.slice(0, 50000);
     totalChars += clipped.length;
-    if (totalChars > 65000) throw new Error("Contexto demasiado grande. Reduz os ficheiros enviados.");
+    if (totalChars > 220000) throw new Error("Contexto do repositório excede 220 mil caracteres. Divide a tarefa por módulos.");
     files.push({ path, sha: d.sha, content: clipped, truncated: clipped.length < content.length });
   }
   if (!files.length) throw new Error("Não foram encontrados ficheiros de código para partilhar.");
