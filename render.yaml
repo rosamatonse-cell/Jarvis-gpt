@@ -16,3 +16,21 @@ services:
         value: https://jarvis-ai-lfc.onrender.com/api/chat
       - key: JARVIS_DEVICE_ID
         value: tecno-spark-8c
+      - key: JARVIS_COUNCIL_ACCESS_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: XAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-4-5
+      - key: MISTRAL_MODEL
+        value: mistral-small-latest
+      - key: XAI_MODEL
+        value: grok-3-mini
