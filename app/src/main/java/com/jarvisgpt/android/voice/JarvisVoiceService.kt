@@ -40,7 +40,7 @@ import kotlin.math.sqrt
 
 /**
  * Offline Vosk wake-word + command recognition. The Portuguese acoustic model
- * is downloaded once into this app's private storage, then all recognition is local.
+ * is bundled in the APK and extracted once into this app's private storage.
  * Microphone use is visible through this foreground service notification.
  */
 class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
@@ -238,7 +238,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                         releaseRecorder()
                         activeWakeRecognizer.close()
                         wakeRecognizer = null
-                        speak("Estou a ouvir.")
+                        if (ttsReady) {
+                            speak("Estou a ouvir.")
+                        } else {
+                            updateNotification("TTS indisponível — a ouvir o comando sem resposta falada")
+                            beginCommandCapture()
+                        }
                         return@execute
                     }
                 }
@@ -443,7 +448,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         main.post {
             updateNotification(text)
             if (!ttsReady) {
-                pendingSpeech = text
+                pendingSpeech = null
+                updateNotification("Sem voz portuguesa no motor TTS — reconhecimento continua ativo")
+                // Keep recognition independent from a TTS callback that cannot arrive.
+                if (running) {
+                    if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                }
                 return@post
             }
 
@@ -456,7 +466,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { TextToSpeech.ERROR }
 
             if (result == TextToSpeech.ERROR) {
-                updateNotification("Motor de voz recusou o áudio. Verifica a Síntese de voz do Android.")
+                ttsReady = false
+                updateNotification("Motor TTS recusou o áudio — verifica os dados de voz portuguesa.")
+                if (running) {
+                    if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                }
             }
         }
     }
