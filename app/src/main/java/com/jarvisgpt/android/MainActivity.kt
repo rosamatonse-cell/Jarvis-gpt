@@ -3,6 +3,8 @@ package com.jarvisgpt.android
 import android.Manifest
 import android.animation.ValueAnimator
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -32,6 +34,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var motionEnabled = false
     private var motionStatus: TextView? = null
+    private var voiceReceiverRegistered = false
+    private val voiceStatusReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            intent?.getStringExtra(JarvisVoiceService.EXTRA_STATUS)?.let { showStatus(it.uppercase()) }
+        }
+    }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) requestCamera() else showStatus("Permissão do microfone recusada.")
@@ -253,6 +261,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        val savedVoiceStatus = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getString("status", null)
+        if (listening && savedVoiceStatus != null) showStatus(savedVoiceStatus.uppercase())
+        if (!voiceReceiverRegistered) {
+            val filter = IntentFilter(JarvisVoiceService.ACTION_STATUS)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceStatusReceiver, filter, RECEIVER_NOT_EXPORTED)
+            else {
+                @Suppress("DEPRECATION")
+                registerReceiver(voiceStatusReceiver, filter)
+            }
+            voiceReceiverRegistered = true
+        }
         if (motionEnabled) {
             sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
                 sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -261,6 +280,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
             }
         }
+    }
+
+    override fun onPause() {
+        if (voiceReceiverRegistered) {
+            unregisterReceiver(voiceStatusReceiver)
+            voiceReceiverRegistered = false
+        }
+        sensorManager.unregisterListener(this)
+        super.onPause()
     }
 
     private fun showHistory() {
