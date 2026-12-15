@@ -93,7 +93,7 @@ Default model IDs are configured in `mcp/server.js`; override them if the model 
 Call MCP tool `jarvis_ai_council_debate` with:
 - `task`: the exact engineering task.
 - `branch`: branch to inspect (defaults to `main`).
-- `paths`: optional list of up to 8 exact repository file paths. If omitted, the server selects a bounded source snapshot.
+- `paths`: optional list of up to 40 exact repository file paths. If omitted, the server selects all safe text source, build, workflow and documentation files (up to 220,000 characters total).
 - `accessKey`: the value of `JARVIS_COUNCIL_ACCESS_KEY`.
 
 Sensitive paths such as `.env`, credentials, signing files, local properties and `gradle.properties` are blocked from context sharing. The council sends source code and the task to all four external AI providers, so do not include private customer data or secrets in the selected files. API usage may incur charges according to each provider's account and plan.
