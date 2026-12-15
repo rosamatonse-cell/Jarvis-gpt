@@ -72,8 +72,9 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                     val directory = ensurePortugueseModel()
                     if (!running) return@execute
                     model = Model(directory.absolutePath)
-                    updateNotification("Ativo — diz «Jarvis»")
-                    speak("JARVIS pronto. Estou a ouvir.")
+                    updateNotification("Reconhecimento ativo — diz «Jarvis»")
+                    if (ttsReady) speak("JARVIS pronto. Estou a ouvir.")
+                    else beginWakeListening()
                 } catch (error: Exception) {
                     val detail = error.message?.take(100) ?: error.javaClass.simpleName
                     updateNotification("Falha ao preparar voz: $detail")
@@ -87,14 +88,16 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
             ttsReady = false
-            updateNotification("Motor TTS falhou ao iniciar ($status). Verifica a Síntese de voz do Android.")
+            updateNotification("TTS indisponível — reconhecimento continua ativo")
+            if (model != null) beginWakeListening()
             return
         }
 
         val engine = tts
         if (engine == null) {
             ttsReady = false
-            updateNotification("Motor de voz indisponível")
+            updateNotification("TTS indisponível — reconhecimento continua ativo")
+            if (model != null) beginWakeListening()
             return
         }
 
@@ -109,7 +112,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
         if (language == null) {
             ttsReady = false
-            updateNotification("Sem voz instalada compatível. Instala dados de voz portuguesa nas definições Android.")
+            updateNotification("Sem voz portuguesa instalada — reconhecimento continua ativo")
+            if (model != null) beginWakeListening()
             return
         }
 
@@ -124,7 +128,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             )
         } catch (error: Exception) {
             ttsReady = false
-            updateNotification("Não foi possível configurar o áudio: ${error.message?.take(55)}")
+            updateNotification("TTS falhou — reconhecimento continua ativo")
+            if (model != null) beginWakeListening()
             return
         }
 
@@ -468,6 +473,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun updateNotification(text: String) {
+        getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit().putString("status", text).apply()
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra(EXTRA_STATUS, text))
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("JARVIS GPT")
@@ -491,6 +498,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_STATUS = "com.jarvisgpt.android.VOICE_STATUS"
+        const val EXTRA_STATUS = "status"
         private const val CHANNEL = "jarvis_voice"
         private const val NOTIFICATION_ID = 701
         private const val MODE_WAKE = 0
