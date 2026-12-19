@@ -63,6 +63,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             if (model != null) beginWakeListening()
         }
     }
+    private var speechWatchdog: Runnable? = null
     private var tts: TextToSpeech? = null
     private var model: Model? = null
     private var recorder: AudioRecord? = null
@@ -155,23 +156,35 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                Log.i(TAG, "TTS utterance started id=$utteranceId")
                 main.post { ttsSpeaking = true; updateNotification("JARVIS A FALAR…") }
             }
 
             override fun onDone(utteranceId: String?) {
-                main.post { finishSpeechAndContinue() }
+                Log.i(TAG, "TTS utterance completed id=$utteranceId")
+                main.post {
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
+                    finishSpeechAndContinue()
+                }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                Log.e(TAG, "TTS utterance failed id=$utteranceId")
                 main.post {
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
                     updateNotification("Falha na reprodução. Verifica o volume e o motor de voz.")
                     finishSpeechAndContinue()
                 }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                Log.e(TAG, "TTS utterance failed id=$utteranceId code=$errorCode")
                 main.post {
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
                     updateNotification("Erro de áudio TTS ($errorCode). Verifica o volume e o motor de voz.")
                     finishSpeechAndContinue()
                 }
@@ -493,6 +506,20 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 pendingSpeech.clear()
                 updateNotification("Motor TTS recusou o áudio — verifica os dados de voz portuguesa.")
                 if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+            } else {
+                speechWatchdog?.let { main.removeCallbacks(it) }
+                val watchdog = Runnable {
+                    if (running && ttsSpeaking) {
+                        Log.e(TAG, "TTS completion callback timed out; recovering voice loop")
+                        tts?.stop()
+                        ttsSpeaking = false
+                        speechWatchdog = null
+                        updateNotification("Sem confirmação de conclusão do áudio. A recuperar a escuta…")
+                        finishSpeechAndContinue()
+                    }
+                }
+                speechWatchdog = watchdog
+                main.postDelayed(watchdog, maxOf(15000L, (text.length * 110L).coerceAtMost(60000L)))
             }
         }
     }
@@ -540,6 +567,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         running = false
         main.removeCallbacks(ttsInitTimeout)
+        speechWatchdog?.let { main.removeCallbacks(it) }
+        speechWatchdog = null
         pendingSpeech.clear()
         ttsSpeaking = false
         releaseRecorder()
