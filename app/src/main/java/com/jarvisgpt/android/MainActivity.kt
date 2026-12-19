@@ -180,11 +180,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                                     (scene.thumbnail?.let { "\nRecurso: $it" } ?: "")
                             }
                         }
-                        AlertDialog.Builder(this)
-                            .setTitle("JARVIS — Imagens Sentinel-2")
-                            .setMessage(message)
-                            .setPositiveButton("Fechar", null)
-                            .show()
+                        if (scenes.isEmpty()) {
+                            AlertDialog.Builder(this)
+                                .setTitle("JARVIS — Imagens Sentinel-2")
+                                .setMessage(message)
+                                .setPositiveButton("Fechar", null)
+                                .show()
+                        } else {
+                            showSatelliteGallery(scenes)
+                        }
                     },
                     onFailure = { error ->
                         showStatus("FALHA NA PESQUISA DE SATÉLITES")
@@ -197,6 +201,56 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 )
             }
         }
+    }
+
+
+    private fun showSatelliteGallery(scenes: List<SatelliteRepository.Scene>) {
+        fun escapeHtml(value: String): String = value
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("\"", "&quot;").replace("'", "&#39;")
+
+        val cards = scenes.joinToString("") { scene ->
+            val image = scene.thumbnail?.takeIf { it.startsWith("https://") }
+            val imageBlock = if (image != null) {
+                """<img src="${escapeHtml(image)}" alt="Imagem Sentinel-2" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+                   <div class="no-image" style="display:none">Pré-visualização indisponível para esta cena.</div>"""
+            } else {
+                """<div class="no-image">O catálogo não forneceu uma miniatura para esta cena.</div>"""
+            }
+            """<article class="scene">
+                 $imageBlock
+                 <div class="meta"><b>${escapeHtml(scene.dateTime)}</b>
+                 <span>Nuvens: ${escapeHtml(scene.cloudCover)} • ${escapeHtml(scene.platform)}</span>
+                 <small>${escapeHtml(scene.id)}</small></div>
+               </article>"""
+        }
+        val html = """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>
+              *{box-sizing:border-box}body{margin:0;padding:14px;background:#071521;color:#e8f5f8;font:14px sans-serif}
+              h2{color:#72e8e8;font-size:17px;margin:4px 0 6px}p{color:#a9c1cb;margin:0 0 14px}
+              .scene{overflow:hidden;margin:0 0 14px;border:1px solid #244656;border-radius:14px;background:#102b3b}
+              img{display:block;width:100%;height:190px;object-fit:cover;background:#0a1a25}
+              .no-image{padding:30px 14px;text-align:center;color:#a9c1cb;background:#0a1a25}
+              .meta{padding:12px;display:grid;gap:6px}.meta b{color:#80eded}
+              .meta span{color:#d2e4ea}.meta small{color:#8aa5b2;overflow-wrap:anywhere}
+            </style></head><body><h2>MAPUTO • IMAGENS DE SATÉLITE</h2>
+            <p>Pré-visualizações disponíveis no catálogo Copernicus Sentinel‑2.</p>$cards
+            </body></html>
+        """.trimIndent()
+        val web = android.webkit.WebView(this).apply {
+            settings.javaScriptEnabled = false
+            settings.domStorageEnabled = false
+            webViewClient = android.webkit.WebViewClient()
+            loadDataWithBaseURL("https://jarvis.local/", html, "text/html", "UTF-8", null)
+        }
+        val width = (resources.displayMetrics.widthPixels * 0.90f).toInt()
+        val height = (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        AlertDialog.Builder(this)
+            .setTitle("JARVIS — Galeria Copernicus")
+            .setView(web, width, height)
+            .setPositiveButton("Fechar", null)
+            .show()
     }
 
     private fun showWeather() {
