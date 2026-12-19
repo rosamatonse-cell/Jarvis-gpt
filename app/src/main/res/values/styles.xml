@@ -4,4 +4,11 @@
         <item name="colorPrimaryVariant">#075E61</item>
         <item name="colorSecondary">#22C7C9</item>
     </style>
+    <style name="JarvisDialog" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="colorPrimary">#38E8F5</item>
+        <item name="colorSecondary">#38E8F5</item>
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
+        <item name="android:textColorPrimary">#E6F6FA</item>
+        <item name="android:textColorSecondary">#8FB3C4</item>
+    </style>
 </resources>

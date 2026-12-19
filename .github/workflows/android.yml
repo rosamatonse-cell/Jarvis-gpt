@@ -18,6 +18,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Run unit tests
+        run: gradle testDebugUnitTest
       - name: Bundle Portuguese offline speech model
         run: |
           mkdir -p app/src/main/assets

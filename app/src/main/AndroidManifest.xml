@@ -5,6 +5,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Android 11+: sem isto a app nao ve o motor de voz (TTS) e nunca fala. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.tts" />
     </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -22,6 +27,8 @@
     <application
         android:allowBackup="false"
         android:label="JARVIS GPT"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/Theme.JarvisGPT"
         android:supportsRtl="true">
         <activity
