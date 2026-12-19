@@ -70,10 +70,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             updateNotification("A preparar reconhecimento offline…")
             worker.execute {
                 try {
+                    updateNotification("A preparar o modelo português offline…")
                     val directory = ensurePortugueseModel()
                     if (!running) return@execute
                     model = Model(directory.absolutePath)
-                    updateNotification("Reconhecimento ativo — diz «Jarvis»")
+                    updateNotification("Voz offline pronta — diz «Jarvis»")
                     if (ttsReady) speak("JARVIS pronto. Estou a ouvir.")
                     else beginWakeListening()
                 } catch (error: Exception) {
@@ -182,6 +183,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         staging.deleteRecursively()
         val root = staging.canonicalFile
         staging.mkdirs()
+        updateNotification("A instalar o modelo de voz no armazenamento do JARVIS…")
         // The model ZIP is bundled in the APK by the GitHub Actions build.
         // No first-run network download is required on the user's phone.
         ZipInputStream(BufferedInputStream(assets.open(MODEL_ASSET))).use { zip ->
@@ -276,7 +278,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 var elapsedMs = 0L
                 while (running && elapsedMs < 18000L) {
                     val count = audio.read(buffer, 0, buffer.size)
-                    if (count <= 0) continue
+                    if (count < 0) throw IOException("Erro de leitura do microfone: $count")
+                    if (count == 0) continue
                     val duration = count * 1000L / (sampleRate * 2L)
                     elapsedMs += duration
                     val level = rms(buffer, count)
