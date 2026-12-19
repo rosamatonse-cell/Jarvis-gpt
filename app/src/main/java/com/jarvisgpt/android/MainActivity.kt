@@ -44,9 +44,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) startVoice() else showStatus("Permissão do microfone recusada.")
     }
+    private var pendingTorchAction: Boolean? = null
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        startVoice()
-        if (!ok) showStatus("Voz ativa. Autoriza a câmara para controlar a lanterna.")
+        val requestedAction = pendingTorchAction
+        pendingTorchAction = null
+        if (ok && requestedAction != null) {
+            val result = DeviceCommandRouter(this).executeVoiceCommand(
+                if (requestedAction) "Jarvis ligar lanterna" else "Jarvis desligar lanterna"
+            )
+            showStatus(result.uppercase())
+        } else if (!ok) {
+            showStatus("Permissão da câmara recusada. A voz continua disponível.")
+        }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { launchVoice() }
 
@@ -80,7 +89,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(12))
         }
         page.addView(status)
-        page.addView(text("A primeira ativação prepara o reconhecimento de voz. Quando a notificação indicar «Ativo», diz «Jarvis» e depois o teu comando.", 14f, 0xFFD4E1EA.toInt(), false).apply {
+        page.addView(text("O modelo português offline já vem incluído no APK. Na primeira ativação, o JARVIS instala-o no armazenamento privado; quando indicar «Voz offline pronta», diz «Jarvis» e depois o teu comando.", 14f, 0xFFD4E1EA.toInt(), false).apply {
             gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(16))
         })
         page.addView(button("ATIVAR MODO MÃOS-LIVRES", true) { activateVoice() }, full())
@@ -160,7 +169,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
     private fun runTorch(on: Boolean) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            cameraPermission.launch(Manifest.permission.CAMERA); return
+            pendingTorchAction = on
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
         }
         val result = DeviceCommandRouter(this).executeVoiceCommand(if (on) "Jarvis ligar lanterna" else "Jarvis desligar lanterna")
         showStatus(result.uppercase())
@@ -309,7 +320,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             .setMessage("Modo de voz: " + mode + "\nIdioma: Português\nReconhecimento: Vosk offline\nCérebro online: servidor Render\n\nPara parar o microfone, toca em Desativar escuta.")
             .setPositiveButton("Fechar", null).show()
     }
-    private fun showStatus(value: String) { status.text = value }
+    private fun showStatus(value: String) {
+        status.text = value
+        if (::orb.isInitialized) {
+            val listeningNow = value.contains("A OUVIR") || value.contains("MICROFONE ATIVO")
+            orb.setActive(listeningNow)
+        }
+    }
     private fun text(value: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
         text = value; textSize = size; setTextColor(color)
         if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
