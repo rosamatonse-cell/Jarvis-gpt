@@ -104,11 +104,16 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
 
         // Select only a language that the installed Android TTS engine confirms it can speak.
-        val language = listOf(
+        val portugueseCandidates = mutableListOf(
             Locale.forLanguageTag("pt-PT"),
             Locale.forLanguageTag("pt-BR"),
-            Locale.getDefault()
-        ).distinct().firstOrNull { candidate ->
+            Locale.forLanguageTag("pt")
+        )
+        val deviceLocale = Locale.getDefault()
+        if (deviceLocale.language.equals("pt", ignoreCase = true)) {
+            portugueseCandidates.add(deviceLocale)
+        }
+        val language = portugueseCandidates.distinct().firstOrNull { candidate ->
             engine.setLanguage(candidate) >= TextToSpeech.LANG_AVAILABLE
         }
 
@@ -217,6 +222,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private fun beginWakeListening() {
         if (!running || model == null || wakeListening) return
         wakeListening = true
+        updateNotification("A ouvir — diz «Jarvis»")
         worker.execute {
             var wakeRecognizer: Recognizer? = null
             try {
