@@ -244,11 +244,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             webViewClient = android.webkit.WebViewClient()
             loadDataWithBaseURL("https://jarvis.local/", html, "text/html", "UTF-8", null)
         }
-        val width = (resources.displayMetrics.widthPixels * 0.90f).toInt()
-        val height = (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        web.layoutParams = android.view.ViewGroup.LayoutParams(
+            (resources.displayMetrics.widthPixels * 0.90f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        )
         AlertDialog.Builder(this)
             .setTitle("JARVIS — Galeria Copernicus")
-            .setView(web, width, height)
+            .setView(web)
             .setPositiveButton("Fechar", null)
             .show()
     }
