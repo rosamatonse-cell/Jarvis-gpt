@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         page.addView(motionStatus)
 
-        page.addView(section("CENTRO DE CONTROLO"))
+        page.addView(section("INTELIGÊNCIA ARTIFICIAL E FOTOGRAFIA"))\n        page.addView(button("ABRIR JARVIS AI STUDIO", true) {\n            startActivity(Intent(this, JarvisAiStudioActivity::class.java))\n        }, full().apply { topMargin = dp(5) })\n\n        page.addView(section("CENTRO DE CONTROLO"))
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(button("Histórico", false) { showHistory() }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
         controls.addView(button("Definições", false) { showSettings() }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
