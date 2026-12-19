@@ -11,9 +11,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Interactive Geoapify map centered on Maputo.
- * Geoapify client keys are visible to app users; restrict this key in the
- * Geoapify dashboard to the Map Tiles API and monitor its daily quota.
+ * Maputo map with selectable satellite imagery and street-map layers.
  */
 class GeoapifyMapActivity : AppCompatActivity() {
     private lateinit var status: TextView
@@ -33,7 +31,7 @@ class GeoapifyMapActivity : AppCompatActivity() {
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    status.text = "MAPA GEOAPIFY • MAPUTO"
+                    status.text = "MAPA SATÉLITE • MAPUTO"
                 }
                 override fun onReceivedError(
                     view: WebView?, request: android.webkit.WebResourceRequest?,
