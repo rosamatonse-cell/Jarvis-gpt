@@ -25,6 +25,8 @@ jobs:
             "https://huggingface.co/localstack/vosk-models/resolve/main/vosk-model-small-pt-0.3.zip" \
             -o app/src/main/assets/vosk-model-small-pt-0.3.zip
           echo "6e1ce909032e1afa7a88e68a3d628ecafff302bdf195befab308826c395e93b7  app/src/main/assets/vosk-model-small-pt-0.3.zip" | sha256sum -c -
+      - name: Run Android unit tests
+        run: gradle testDebugUnitTest
       - name: Assemble debug APK
         run: gradle assembleDebug
       - name: Upload debug APK

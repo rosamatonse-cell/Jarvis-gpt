@@ -17,6 +17,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.jarvisgpt.android.DeviceCommandRouter
 import com.jarvisgpt.android.JarvisHistory
@@ -48,8 +49,21 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
     @Volatile private var ttsReady = false
+    @Volatile private var ttsInitCompleted = false
+    @Volatile private var ttsSpeaking = false
     @Volatile private var wakeListening = false
-    private var pendingSpeech: String? = null
+    private val pendingSpeech = SpeechQueue()
+    private val ttsInitTimeout = Runnable {
+        if (!ttsInitCompleted && running) {
+            ttsInitCompleted = true
+            ttsReady = false
+            pendingSpeech.clear()
+            Log.e(TAG, "TTS initialization timed out after ${TTS_INIT_TIMEOUT_MS}ms")
+            updateNotification("Tempo esgotado ao iniciar a voz Android (8 s). Verifica o motor TTS e os dados de voz.")
+            if (model != null) beginWakeListening()
+        }
+    }
+    private var speechWatchdog: Runnable? = null
     private var tts: TextToSpeech? = null
     private var model: Model? = null
     private var recorder: AudioRecord? = null
@@ -62,6 +76,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         super.onCreate()
         createNotification()
         tts = TextToSpeech(this, this)
+        main.postDelayed(ttsInitTimeout, TTS_INIT_TIMEOUT_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -70,10 +85,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             updateNotification("A preparar reconhecimento offline…")
             worker.execute {
                 try {
+                    updateNotification("A preparar o modelo português offline…")
                     val directory = ensurePortugueseModel()
                     if (!running) return@execute
                     model = Model(directory.absolutePath)
-                    updateNotification("Reconhecimento ativo — diz «Jarvis»")
+                    updateNotification("Voz offline pronta — diz «Jarvis»")
                     if (ttsReady) speak("JARVIS pronto. Estou a ouvir.")
                     else beginWakeListening()
                 } catch (error: Exception) {
@@ -87,8 +103,13 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
+        Log.i(TAG, "TextToSpeech onInit status=$status")
+        if (ttsInitCompleted) return
+        ttsInitCompleted = true
+        main.removeCallbacks(ttsInitTimeout)
         if (status != TextToSpeech.SUCCESS) {
             ttsReady = false
+            pendingSpeech.clear()
             updateNotification("TTS indisponível — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
             return
@@ -97,22 +118,20 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         val engine = tts
         if (engine == null) {
             ttsReady = false
+            pendingSpeech.clear()
             updateNotification("TTS indisponível — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
             return
         }
 
         // Select only a language that the installed Android TTS engine confirms it can speak.
-        val language = listOf(
-            Locale.forLanguageTag("pt-PT"),
-            Locale.forLanguageTag("pt-BR"),
-            Locale.getDefault()
-        ).distinct().firstOrNull { candidate ->
+        val language = TtsLanguagePolicy.candidates(Locale.getDefault()).firstOrNull { candidate ->
             engine.setLanguage(candidate) >= TextToSpeech.LANG_AVAILABLE
         }
 
         if (language == null) {
             ttsReady = false
+            pendingSpeech.clear()
             updateNotification("Sem voz portuguesa instalada — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
             return
@@ -129,6 +148,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             )
         } catch (error: Exception) {
             ttsReady = false
+            pendingSpeech.clear()
             updateNotification("TTS falhou — reconhecimento continua ativo")
             if (model != null) beginWakeListening()
             return
@@ -136,43 +156,47 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                main.post { updateNotification("JARVIS A FALAR…") }
+                Log.i(TAG, "TTS utterance started id=$utteranceId")
+                main.post { ttsSpeaking = true; updateNotification("JARVIS A FALAR…") }
             }
 
             override fun onDone(utteranceId: String?) {
+                Log.i(TAG, "TTS utterance completed id=$utteranceId")
                 main.post {
-                    if (running) {
-                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                    }
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
+                    finishSpeechAndContinue()
                 }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                Log.e(TAG, "TTS utterance failed id=$utteranceId")
                 main.post {
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
                     updateNotification("Falha na reprodução. Verifica o volume e o motor de voz.")
-                    if (running) {
-                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                    }
+                    finishSpeechAndContinue()
                 }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                Log.e(TAG, "TTS utterance failed id=$utteranceId code=$errorCode")
                 main.post {
+                    speechWatchdog?.let { main.removeCallbacks(it) }
+                    speechWatchdog = null
                     updateNotification("Erro de áudio TTS ($errorCode). Verifica o volume e o motor de voz.")
-                    if (running) {
-                        if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
-                    }
+                    finishSpeechAndContinue()
                 }
             }
         })
 
         ttsReady = true
+        Log.i(TAG, "TTS ready with locale=${language.toLanguageTag()}")
         updateNotification("Voz portuguesa pronta (${language.displayName})")
-        pendingSpeech?.let { message ->
-            pendingSpeech = null
-            speak(message)
-        }
+        val waitingMessage = pendingSpeech.poll()
+        if (waitingMessage != null) speak(waitingMessage)
+        else if (model != null) beginWakeListening()
     }
 
     private fun ensurePortugueseModel(): File {
@@ -182,6 +206,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         staging.deleteRecursively()
         val root = staging.canonicalFile
         staging.mkdirs()
+        updateNotification("A instalar o modelo de voz no armazenamento do JARVIS…")
         // The model ZIP is bundled in the APK by the GitHub Actions build.
         // No first-run network download is required on the user's phone.
         ZipInputStream(BufferedInputStream(assets.open(MODEL_ASSET))).use { zip ->
@@ -215,6 +240,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private fun beginWakeListening() {
         if (!running || model == null || wakeListening) return
         wakeListening = true
+        updateNotification("A ouvir — diz «Jarvis»")
         worker.execute {
             var wakeRecognizer: Recognizer? = null
             try {
@@ -276,7 +302,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 var elapsedMs = 0L
                 while (running && elapsedMs < 18000L) {
                     val count = audio.read(buffer, 0, buffer.size)
-                    if (count <= 0) continue
+                    if (count < 0) throw IOException("Erro de leitura do microfone: $count")
+                    if (count == 0) continue
                     val duration = count * 1000L / (sampleRate * 2L)
                     elapsedMs += duration
                     val level = rms(buffer, count)
@@ -446,32 +473,68 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
     private fun speak(text: String) {
         main.post {
-            updateNotification(text)
+            if (!running) return@post
             if (!ttsReady) {
-                pendingSpeech = null
-                updateNotification("Sem voz portuguesa no motor TTS — reconhecimento continua ativo")
-                // Keep recognition independent from a TTS callback that cannot arrive.
-                if (running) {
+                if (!ttsInitCompleted) {
+                    pendingSpeech.add(text)
+                    updateNotification("A inicializar o motor de voz Android…")
+                } else {
+                    pendingSpeech.clear()
+                    updateNotification("Sem voz portuguesa no motor TTS — reconhecimento continua ativo")
                     if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
                 }
+                return@post
+            }
+            if (ttsSpeaking) {
+                pendingSpeech.add(text)
                 return@post
             }
 
             val parameters = android.os.Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
             }
+            ttsSpeaking = true
             val result = try {
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, parameters, "jarvis-${System.nanoTime()}")
                     ?: TextToSpeech.ERROR
             } catch (_: Exception) { TextToSpeech.ERROR }
 
             if (result == TextToSpeech.ERROR) {
+                Log.e(TAG, "TextToSpeech.speak returned ERROR")
+                ttsSpeaking = false
                 ttsReady = false
+                pendingSpeech.clear()
                 updateNotification("Motor TTS recusou o áudio — verifica os dados de voz portuguesa.")
-                if (running) {
-                    if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+                if (nextMode == MODE_COMMAND) beginCommandCapture() else beginWakeListening()
+            } else {
+                speechWatchdog?.let { main.removeCallbacks(it) }
+                val watchdog = Runnable {
+                    if (running && ttsSpeaking) {
+                        Log.e(TAG, "TTS completion callback timed out; recovering voice loop")
+                        tts?.stop()
+                        ttsSpeaking = false
+                        speechWatchdog = null
+                        updateNotification("Sem confirmação de conclusão do áudio. A recuperar a escuta…")
+                        finishSpeechAndContinue()
+                    }
                 }
+                speechWatchdog = watchdog
+                main.postDelayed(watchdog, maxOf(15000L, (text.length * 110L).coerceAtMost(60000L)))
             }
+        }
+    }
+
+    /** Called on the main thread after every successful or failed utterance. */
+    private fun finishSpeechAndContinue() {
+        ttsSpeaking = false
+        if (!running) return
+        val nextMessage = pendingSpeech.poll()
+        if (nextMessage != null) {
+            speak(nextMessage)
+        } else if (nextMode == MODE_COMMAND) {
+            beginCommandCapture()
+        } else {
+            beginWakeListening()
         }
     }
 
@@ -503,6 +566,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         running = false
+        main.removeCallbacks(ttsInitTimeout)
+        speechWatchdog?.let { main.removeCallbacks(it) }
+        speechWatchdog = null
+        pendingSpeech.clear()
+        ttsSpeaking = false
         releaseRecorder()
         worker.shutdownNow()
         try { model?.close() } catch (_: Exception) {}
@@ -515,10 +583,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "JARVIS_VOICE"
         const val ACTION_STATUS = "com.jarvisgpt.android.VOICE_STATUS"
         const val EXTRA_STATUS = "status"
         private const val CHANNEL = "jarvis_voice"
         private const val NOTIFICATION_ID = 701
+        private const val TTS_INIT_TIMEOUT_MS = 8000L
         private const val MODE_WAKE = 0
         private const val MODE_COMMAND = 1
         private const val MODEL_DIR = "vosk-model-small-pt-0.3"
