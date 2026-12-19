@@ -9,6 +9,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
   assemble-debug:
     runs-on: ubuntu-latest
@@ -31,10 +34,25 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
-      - name: Upload APK
+      - name: Upload APK artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish public APK download
+        if: success() && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: jarvis-debug-latest
+          name: JARVIS — APK de teste
+          body: |
+            APK debug do JARVIS gerado automaticamente pelo GitHub Actions.
+            Esta é uma versão de teste, não uma versão final validada em dispositivo.
+          prerelease: true
+          make_latest: false
+          files: app/build/outputs/apk/debug/*.apk
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
