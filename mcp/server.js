@@ -4,6 +4,7 @@ import { URL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { registerJarvisAiTools } from "./ai-tools.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = process.env.JARVIS_MCP_API_KEY || "";
@@ -353,6 +354,7 @@ function makeMcpServer() {
     return {content:[{type:"text",text:ghText({committed:true,branch,commit:commit.sha,files:files.map(f=>f.path),note:"Atomic commit created; review branch diff and run tests before merging."})}]};
   });
 
+  registerJarvisAiTools(server);
   return server;
 }
 
