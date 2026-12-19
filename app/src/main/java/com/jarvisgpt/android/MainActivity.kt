@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         controls.addView(button("Histórico", false) { showHistory() }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
         controls.addView(button("Definições", false) { showSettings() }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
         page.addView(controls)
-        page.addView(text("O microfone fica ativo apenas enquanto o serviço de voz está ligado. O reconhecimento offline descarrega o modelo de voz na primeira utilização.", 12f, 0xFF8098A9.toInt(), false).apply {
+        page.addView(text("O microfone fica ativo apenas enquanto o serviço de voz está ligado. O modelo de voz já vem no APK e é instalado no armazenamento privado na primeira ativação.", 12f, 0xFF8098A9.toInt(), false).apply {
             setPadding(0, dp(20), 0, 0)
         })
         setContentView(scroll)
