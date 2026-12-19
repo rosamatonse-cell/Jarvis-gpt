@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.util.Base64
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -41,7 +42,9 @@ class JarvisAiStudioActivity : AppCompatActivity() {
         Tool("NLLB-200 — Traduzir idiomas", "Modelo de tradução ainda sem endpoint público configurado.", null, null, "pending"),
         Tool("BLIP — Descrever imagens", "Descrição automática de imagens; endpoint ainda por validar.", null, null, "pending"),
         Tool("Phi-4 Multimodal — Imagens e documentos", "Inferência remota necessária; serviço ainda não configurado.", null, null, "pending"),
-        Tool("Image Outpaint — Expandir fotografias", "Expansão generativa dos limites da imagem.", "fffiloni-diffusers-image-outpaint.hf.space", "diffusers_image_outpaint_infer", "outpaint")
+        Tool("Image Outpaint — Expandir fotografias", "Expansão generativa dos limites da imagem.", "fffiloni-diffusers-image-outpaint.hf.space", "diffusers_image_outpaint_infer", "outpaint"),
+        Tool("OpenAI — Gerar imagem", "Geração de imagens através do cérebro OpenAI do JARVIS.", null, null, "openai_generate"),
+        Tool("OpenAI — Analisar imagem", "Visão computacional: pergunta ao JARVIS sobre uma fotografia.", null, null, "openai_vision")
     )
     private var selectedTool: Tool? = null
 
@@ -112,7 +115,7 @@ class JarvisAiStudioActivity : AppCompatActivity() {
     private fun executeSelected() {
         val tool = selectedTool ?: return
         if (tool.kind == "pending") return
-        if (tool.kind != "generate" && selectedImage == null) {
+        if (tool.kind !in listOf("generate", "openai_generate") && selectedImage == null) {
             status.text = "Seleciona primeiro uma fotografia."
             return
         }
@@ -121,7 +124,7 @@ class JarvisAiStudioActivity : AppCompatActivity() {
         output.text = ""
         io.execute {
             try {
-                val result = callGradio(tool)
+                val result = if (tool.kind.startsWith("openai_")) callOpenAi(tool) else callGradio(tool)
                 runOnUiThread {
                     status.text = "Pedido concluído. Resultado recebido:"
                     output.text = result
@@ -134,6 +137,47 @@ class JarvisAiStudioActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+
+
+    /** Uses the secured Render gateway; the OpenAI key never enters the APK. */
+    private fun callOpenAi(tool: Tool): String {
+        val message = prompt.text.toString().trim().ifBlank {
+            if (tool.kind == "openai_generate") "Cria uma imagem futurista para o JARVIS." else "Analisa esta imagem."
+        }
+        val payload = JSONObject()
+            .put("message", message)
+            .put("history", JSONArray())
+        if (tool.kind == "openai_vision") {
+            val uri = selectedImage ?: error("Seleciona uma imagem.")
+            val mime = contentResolver.getType(uri) ?: "image/jpeg"
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Não foi possível ler a imagem.")
+            require(bytes.size <= 12 * 1024 * 1024) { "A imagem excede 12 MB." }
+            payload.put("image", "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
+        val response = request(
+            "https://jarvis-ai-lfc.onrender.com/api/chat",
+            "POST",
+            payload.toString(),
+            "application/json"
+        )
+        val data = JSONObject(response)
+        val images = data.optJSONArray("images")
+        if (images != null && images.length() > 0) {
+            val encoded = images.optJSONObject(0)?.optString("base64").orEmpty()
+            if (encoded.isNotBlank()) {
+                val imageBytes = Base64.decode(encoded, Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                runOnUiThread { if (bitmap != null) preview.setImageBitmap(bitmap) }
+            }
+        }
+        val actions = data.optJSONArray("actions")
+        val actionNote = if (actions != null && actions.length() > 0) {
+            "\nPedido de ação recebido. A aplicação ainda precisa de apresentar confirmação antes de executar qualquer ação no telemóvel."
+        } else ""
+        return data.optString("reply", "O JARVIS não recebeu texto de resposta.") + actionNote
     }
 
     private fun callGradio(tool: Tool): String {
