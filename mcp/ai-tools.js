@@ -13,6 +13,7 @@ const TASKS = {
     model: "InstantX/InstantIR",
     input: "image",
     output: "image",
+    endpointRequired: true,
     note: "Modelo de restauração pesado; usar endpoint remoto."
   },
   photomate: {
@@ -28,6 +29,7 @@ const TASKS = {
     model: "xinntao/Real-ESRGAN",
     input: "image",
     output: "image",
+    endpointRequired: true,
     note: "A disponibilidade depende do provider ou endpoint configurado."
   },
   midas: {
@@ -35,6 +37,7 @@ const TASKS = {
     model: "litert-community/MiDaS-small",
     input: "image",
     output: "image",
+    endpointRequired: true,
     note: "A versão LiteRT destina-se a execução local; esta integração remota requer endpoint compatível."
   },
   movenet: {
@@ -42,6 +45,7 @@ const TASKS = {
     model: "STMicroelectronics/movenet",
     input: "image",
     output: "json",
+    endpointRequired: true,
     note: "O modelo INT8 é destinado a runtime móvel; para execução remota configure um endpoint compatível."
   },
   mobilesam: {
@@ -49,6 +53,7 @@ const TASKS = {
     model: "qualcomm/MobileSam",
     input: "image",
     output: "image",
+    endpointRequired: true,
     note: "A execução local exige os ficheiros encoder/decoder ONNX ou TFLite; remoto requer provider compatível."
   },
   nllb: {
@@ -154,7 +159,7 @@ export function registerJarvisAiTools(server) {
     content: [{ type: "text", text: JSON.stringify(Object.entries(TASKS).map(([id, task]) => ({
       id, ...task,
       execution: task.endpointRequired ? "requires dedicated endpoint" : "Hugging Face Inference Providers or configured endpoint",
-      ready: Boolean(process.env.HF_TOKEN || process.env["JARVIS_AI_ENDPOINT_" + id.toUpperCase()])
+      ready: task.endpointRequired ? Boolean(process.env["JARVIS_AI_ENDPOINT_" + id.toUpperCase()]) : Boolean(process.env.HF_TOKEN || process.env["JARVIS_AI_ENDPOINT_" + id.toUpperCase()])
     })), null, 2) }]
   }));
 
