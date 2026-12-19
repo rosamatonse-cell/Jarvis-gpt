@@ -16,7 +16,6 @@ import androidx.appcompat.app.AppCompatActivity
  * Geoapify dashboard to the Map Tiles API and monitor its daily quota.
  */
 class GeoapifyMapActivity : AppCompatActivity() {
-    private val geoapifyKey = "802a9fcabd954506aaea986486929c35"
     private lateinit var status: TextView
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -59,16 +58,38 @@ class GeoapifyMapActivity : AppCompatActivity() {
             <!doctype html>
             <html><head><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
             <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-            <style>html,body,#map{height:100%;width:100%;margin:0;background:#071522}
-            .leaflet-control-attribution{font-size:10px}</style>
+            <style>
+              html,body,#map{height:100%;width:100%;margin:0;background:#071522}
+              .leaflet-control-attribution{font-size:9px}
+              .leaflet-control-layers{font-size:13px}
+              .map-status{position:absolute;z-index:1000;bottom:14px;left:10px;padding:8px 11px;
+                border-radius:9px;background:rgba(5,12,22,.82);color:#e8ffff;font:12px sans-serif}
+            </style>
             <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head>
-            <body><div id="map"></div><script>
-            const map=L.map('map').setView([-25.9692,32.5732],12);
-            L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=$geoapifyKey',{
-              maxZoom:20, attribution:'© Geoapify | © OpenStreetMap contributors'
-            }).addTo(map);
-            L.marker([-25.9692,32.5732]).addTo(map).bindPopup('Maputo • JARVIS').openPopup();
-            L.control.scale({imperial:false}).addTo(map);
+            <body><div id="map"></div><div class="map-status" id="mapStatus">MAPUTO • IMAGEM DE SATÉLITE</div>
+            <script>
+              const center=[-25.9692,32.5732];
+              const map=L.map('map',{zoomControl:true}).setView(center,13);
+              const satellite=L.tileLayer(
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                {maxZoom:19, attribution:'Tiles © Esri — Sources: Esri, Maxar, Earthstar Geographics'}
+              );
+              const streets=L.tileLayer(
+                'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+                {maxZoom:19, attribution:'© OpenStreetMap contributors'}
+              );
+              satellite.addTo(map);
+              L.control.layers({'Satélite':satellite,'Ruas e lugares':streets},null,{position:'topright'}).addTo(map);
+              L.marker(center).addTo(map).bindPopup('Maputo • JARVIS').openPopup();
+              L.control.scale({imperial:false}).addTo(map);
+              let tileErrors=0;
+              [satellite,streets].forEach(layer=>layer.on('tileerror',()=>{
+                tileErrors++;
+                if(tileErrors>=2) document.getElementById('mapStatus').textContent='IMAGENS INDISPONÍVEIS • VERIFICA A INTERNET';
+              }));
+              map.whenReady(()=>setTimeout(()=>{
+                document.getElementById('mapStatus').textContent='MAPUTO • SATÉLITE | MUDA A CAMADA NO CANTO SUPERIOR';
+              },900));
             </script></body></html>
         """.trimIndent()
         map.loadDataWithBaseURL("https://jarvis.local/", html, "text/html", "UTF-8", null)
