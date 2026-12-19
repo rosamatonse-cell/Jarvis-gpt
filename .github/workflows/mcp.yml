@@ -2,7 +2,7 @@ name: JARVIS MCP CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/whisper-tiny-int8]
     paths:
       - "mcp/**"
       - ".github/workflows/mcp.yml"
@@ -25,3 +25,4 @@ jobs:
       - run: npm install --package-lock-only
       - run: npm install
       - run: node --check server.js
+      - run: node --check ai-tools.js
