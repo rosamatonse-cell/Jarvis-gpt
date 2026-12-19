@@ -92,7 +92,7 @@ const MAX_IMAGE_CHARS = 8 * 1024 * 1024;
 
 function cleanBase64(value) {
   if (typeof value !== "string") throw new Error("A imagem deve ser enviada em base64.");
-  const stripped = value.replace(/^data:image\\/[a-zA-Z0-9.+-]+;base64,/, "").replace(/\\s/g, "");
+  const stripped = value.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "").replace(/\s/g, "");
   if (!stripped || stripped.length > MAX_IMAGE_CHARS) {
     throw new Error("Imagem vazia ou demasiado grande. Limite aproximado: 6 MB.");
   }
