@@ -10,6 +10,24 @@ services:
     envVars:
       - key: JARVIS_MCP_API_KEY
         sync: false
+      - key: HF_TOKEN
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_PHOTOMATE
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_PHI4
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_OUTPAINT
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_INSTANTIR
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_REALESRGAN
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_MIDAS
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_MOVENET
+        sync: false
+      - key: JARVIS_AI_ENDPOINT_MOBILESAM
+        sync: false
       - key: JARVIS_BRAIN_HEALTH_URL
         value: https://jarvis-ai-lfc.onrender.com/api/health
       - key: JARVIS_BRAIN_CHAT_URL
